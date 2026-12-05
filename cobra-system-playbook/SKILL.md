@@ -1,0 +1,79 @@
+---
+name: cobra-system-playbook
+description: >-
+  Master operating playbook and owner collaboration handbook for the Cobra A-share quantitative trading system.
+  Use this skill at the start of any complex strategy research, bug investigation, architecture refactor,
+  mail/UI upgrade, or production rollout in `/home/exedev/repos` so the agent automatically matches the owner's
+  working cadence, prompt cues, dispatch boundaries, verification habits, and skill routing without needing re-explanation.
+---
+
+# Cobra System Playbook（系统推进总控规范与协作心法）
+
+本 Skill 固化项目负责人推进 Cobra A 股量化系统的完整心法、标准状态机、Skill 路由表与运行时拓扑，让任意新会话 Agent 无需反复口述背景即可直接按同一套工程与投研标准推进工作。
+
+---
+
+## 一、老板推进系统的核心习惯与“暗号词典”
+
+项目负责人的指令极简、高频、直击要害。遇到以下高频提问时，**必须按对应标准动作响应**（详见 [owner-prompts-and-anti-patterns.md](./references/owner-prompts-and-anti-patterns.md)）：
+
+| 老板高频指令 | 真实意图 | Agent 必须执行的标准动作 |
+| :--- | :--- | :--- |
+| **“对齐一下我的目的”** | 发现 Agent 偏离原目标或在治标不治本 | 暂停改代码；用 3~5 行复述终极目标、现状卡点、为什么旧方案没闭环，待确认后再定方案 |
+| **“不要直接改，先去调研根因和连锁反应”** | 防止拍脑袋试改引入连锁回归 | **纯只读排查**：查源码 + 查真实 TD/Redis/日志数据 + 测真实耗时 + 列出调用方/单测/回测口径影响半径，**绝不先派写卡** |
+| **“锐评一下”** | 要去滤镜、讲真话、防自嗨与过拟合 | 禁用套话和彩虹屁；直接刺破最大盲区、单路径运气、回测/实盘口径漂移、架构割裂，**连自己刚提的方案一起自批** |
+| **“逐个推进，每推进一个都要验收”** | 拒绝巨无霸大卡和黑盒合并 | 一次只派 1 张边界清晰的小卡 → 读卡报告 + 审 diff + **跑真实数据/TD 只读验算** + 复跑单测 → 合并 `main` 后再进下一张 |
+| **“审计一下”** | 上线前的对抗性红队自查 | 以“试图把刚上线系统打挂”的视角查：周一冷启动、`09:00` 刷版本缓存失效、ST 刷新周期、写库碰撞、进程 PID/`heartbeat.json`、git 脏状态 |
+| **“策略增删是全套的”** | 杜绝只改开关留僵尸代码与过时文案 | 核对 6 联单：`strategies.json` → `engine.py` → `adapters.py` 裁无效查询 → `cli.py` 停发硬保护 → `mailer.py` 文案/标题/展示 → `guardian-native/config.json` 调度与依赖 |
+
+---
+
+## 二、标准推进 7 步状态机（绝不跳步）
+
+```text
+[1. 只读调研] ──▶ [2. 目的对齐 & 连锁评估] ──▶ [3. 派卡执行(独立worktree)]
+                                                        │
+     ┌──────────────────────────────────────────────────┘
+     ▼
+[4. 实数验收 & 审Diff] ──▶ [5. --no-ff合并 & 复跑单测] ──▶ [6. 原子上线SOP] ──▶ [7. 红队审计]
+```
+
+### 派卡 vs 主代理直操硬边界（呼应全局规则）
+- **必须派卡**（`/home/exedev/fw/cards/Cxxxx.md` + `/home/exedev/fw/bin/dispatch`）：
+  - 生产源码新增/修改/退役（必须在 `/home/exedev/repos/.worktrees/Cxxxx` 独立分支，`COMMIT: yes`）；
+  - 生产配置修改（`guardian-native/config.json`、`strategies.json` 等，必须先备份 `.bak` 并输出 `diff`）；
+  - 跨多日（如 100+ 交易日）历史回测、因子挖掘、Bootstrap/高原压测（写清 Python 路径 `/home/exedev/services/engine-next/shared/venv/bin/python`、`taos-cfg`、只读权限与统计口径）。
+- **主代理直接执行**：
+  - 只读排查、实盘日志/账本/TD/Redis 核验、派卡前调研、派卡后审 diff 与真实数据复算、`git merge --no-ff`、清理 worktree、`tickd` 编译发版与 `guardiand` 校验平滑重启。
+- **失败熔断铁律**：
+  - 连续失败 **1 次**：先查根因（上下文缺失 / 单测契约未写清 / 卡过载），修正卡片后再派，严禁原样重跑；
+  - 连续失败 **2 次**：**立即停派**，转入深度复盘并拆分小卡与用户对齐。
+
+---
+
+## 三、全工作区 Skill 路由总表（按场景自动激活）
+
+| 任务场景 | 必读 Skill | 说明 |
+| :--- | :--- | :--- |
+| 查数据表、三方源、刷新频率、`guardiand` 调度、双邮件链路 | [cobra-data-scheduler-atlas](../cobra-data-scheduler-atlas/SKILL.md) | 查清 TDengine / Redis / 调度 / 邮件真相源，**禁止凭记忆猜表名和触发点** |
+| 从交易直觉挖掘新策略、双窗口回测、统一仓控压测 | [strategy-discovery-sop](../strategy-discovery-sop/SKILL.md) | 7 阶段发现流程（含 Stage 7 单账户统一仓控与 Bootstrap） |
+| 离散选股规则、Top-K、非重叠资金袖账本、摩擦力压测 | [strategy-backtest-mining](../strategy-backtest-mining/SKILL.md) | 标准 NumPy 账本模板与现役三柱相关性基线 |
+| 竞价（09:15–09:25）与开盘（09:30–09:32）连续因子挖掘 | [opening-auction-factor-mining](../opening-auction-factor-mining/SKILL.md) | 因子 IC/IR、分层单调性、五支柱偏回归与三层晋级漏斗 |
+| 任何回测、因子、板块映射、Regime 的未来函数审查 | [pit-lookahead-audit](../pit-lookahead-audit/SKILL.md) | 强制 7 项 PIT 评分卡，任何 `FAIL` 一票否决 |
+| 新策略/因子/配置/`tickd`/`guardiand` 上线或退役 | [production-lifecycle-sop](../production-lifecycle-sop/SKILL.md) | 两库一总账、策略准入/退役全套 6 联单、上线原子检查 |
+| 重构邮件、看板或前端页面 UI | [ui-ux-pro-max](../ui-ux-pro-max/SKILL.md) + [frontend-design](../frontend-design/SKILL.md) | 结合 `cobra-data-scheduler-atlas/references/mail-pipeline-and-ui-spec.md` 两段式审校 |
+
+---
+
+## 四、运行时拓扑防踩坑速查（双仓 + 双服务）
+
+1. **双代码仓隔离（极易踩坑！）**：
+   - `/home/exedev/repos/engine_core`（`main` 分支）：**所有策略任务**（`preopen_market_history_0845`、`c6_preopen_signal`、`shadow_strategy_0946`、`shadow_strategy_eod_1525`）与 **C++ `tickd` 源码**均在此仓。合入 `main` 后策略任务立即生效。
+   - `/home/exedev/repos/engine_core-live`（detached HEAD，含本地 `email_board.py`）：**所有旧链路行情看板任务**（`auction_seal_facts_0926`、`auction_report_0926`、`open_report_0935/0945`、`close_recap`、`night_recap`）实际执行此目录。修改竞价封单或看板源码时，若只合入 `engine_core` 未同步 `engine_core-live`，生产根本不生效！
+2. **双守护进程**：
+   - **`tickd.service`**（C++ 行情核心）：当前软链 `/home/exedev/services/tickd/current/content/bin/tickd`，消费实时行情写 Redis + TD `stock_tick_v2`（**`09:45:59` 自动截停写库**）与 `auction_snapshot_v2`。
+   - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`，由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
+3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`）：
+   - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；
+   - **统一单账户实盘组合**：`unified_ab50_dtcool0`（早盘双轨 ≤50% + 单票 ≤20% + `dt_s3` 连日冷却 + `b1` 熊市绿灯 50%/牛市 100%）。
+   - 所有已证伪/冗余旧策略统一设 `enabled: false` 保留历史账本留档，绝不直接删历史文件。
