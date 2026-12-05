@@ -13,17 +13,20 @@
 
 ---
 
-## 二、策略邮件盘中完整数据链
+## 二、策略邮件盘中完整数据链与声明式开关契约（C1701–C1703）
+
+- **声明式元数据驱动**：`StrategySpec`（`engine.py`）显式声明 `display_name`、`short_name`、`mail_slots`、`sell_time_label`、`data_needs`、`uses_ice_gate`、`uses_sector_funnel`、`strict_buy_quotes`、`strict_execution_fallback`；`adapters.py`、`cli.py`、`mailer.py` 全部由元数据与 `strategies.json` 驱动，不再硬编码策略名单。
+- **配置化发信与静默跳过**：每个策略支持 `"enabled": bool`（关停则跳过 TD 查询/选股/账本/发信）与 `"email": bool`（默认等于 `enabled`，设为 `false` 时后台静默记账但不出现在邮件中）；当某一邮件档位（`09:26` / `09:32` / `09:46` / `18:10`）下所有策略均关闭或 `email: false` 时，**直接静默跳过发信（`email_status='skipped'`）**，不发空壳邮件；策略关闭后其专属区块（如 `c6` 的冰点门控、`b1` 的大盘与板块漏斗、`dt_s3` 的连日冷却条）自动隐藏不渲染。
 
 1. **`09:26:00` 竞价预判 (`build_auction_preopen_email`)**：
-   - 输入：`load_live_auction_preopen_inputs` → TD `daily_kline_v1` (90d) + `stock_tick_v2` (`09:24:30~09:25:05` 含撮合兜底) + TD `stock_static` (`as_of`) + 本地 `macro_regime_history.jsonl` + `preopen_market_history/<date>.json` + `unified_ab50_dtcool0.json`（判定 `dt_cooled_today`）。
-   - 核心展示：深靛蓝报头（冰点门控状态 + 触发数）→ 统一组合仓控条 → 冷却警示条 → 监管/刹车片预警（仅非空时渲染 `core-block`）→ 三段式买单指令卡（`dt_s3` 冷却时自动变浅灰虚线“冷却跳过”卡）→ 2 列策略扫描矩阵。
+   - 输入：`load_live_auction_preopen_inputs`（按启用策略的 `data_needs` 按需拉取，全关时 0 次重 TD 查询）→ TD `daily_kline_v1` (90d) + `stock_tick_v2` (`09:24:30~09:25:05` 含撮合兜底) + TD `stock_static` (`as_of`) + 本地 `macro_regime_history.jsonl` + `preopen_market_history/<date>.json` + `unified_ab50_dtcool0.json`（仅在 `dt_s3` 启用且 `unified` 含 `dt_s3` 时判定 `dt_cooled_today`）。
+   - 核心展示：深靛蓝报头（仅启用 `uses_ice_gate` 策略时展示冰点门控）→ 统一组合仓控条（按动态启用子柱渲染）→ 冷却警示条（仅 `dt_s3` 启用时展示）→ 监管/刹车片预警（仅非空时渲染 `core-block`）→ 三段式买单指令卡（`dt_s3` 冷却时自动变浅灰虚线“冷却跳过”卡）→ 2 列策略扫描矩阵（仅展示 `email=true` 策略）。
 2. **`09:46:05` 盘中确认 (`build_intraday_shadow_email`)**：
-   - 输入：`load_live_shadow_snapshot` → TD `daily_kline_v1` (90d) + Redis 缓存的 `plate_members` (`0.36s`) + TD `stock_static` (`as_of`) + `stock_tick_v2`（仅查当前启用策略需要的 `t25/t3005/t4500/t45`，自动跳过退役策略的 `limit_up_detail_v1` 与 `t3130/t32/t3205/prev_t25`）。
-   - 核心展示：**统一组合实盘指令**（皇家蓝左竖条三段卡，展示价格/来源柱子/仓位%/金额万）与**子柱原始信号对照**（细线账本行）分层去重 → 4 格大盘 KPI 遥测条 + 板块涨跌胶囊 + 选股漏斗 → 候选观察细线账本 → 持仓对照细线账本。
+   - 输入：`load_live_shadow_snapshot`（按启用策略的 `data_needs` 动态加载）→ TD `daily_kline_v1` (90d) + Redis 缓存的 `plate_members` (`0.36s`，仅 `uses_sector_funnel` 启用时加载) + TD `stock_static` (`as_of`) + `stock_tick_v2`（仅查启用策略所需切片，自动跳过退役或关闭策略的 `limit_up_detail_v1` 与多余 Tick 切片）。
+   - 核心展示：**统一组合实盘指令**（动态适配 `pillars ∩ enabled`，皇家蓝左竖条三段卡，展示价格/来源柱子/仓位%/金额万）与**子柱原始信号对照**（仅展示 `email=true` 策略的细线账本行）分层去重 → 4 格大盘 KPI 遥测条 + 板块涨跌胶囊 + 选股漏斗（仅 `uses_sector_funnel` 策略启用时渲染）→ 候选观察细线账本 → 持仓对照细线账本。
 3. **`17:35+` 盘后复盘 (`build_eod_shadow_email`)**：
-   - 输入：`shadow-eod` 查当日 `daily_kline_v1` 收盘价结算各策略 NAV → 更新 `macro_regime_history.jsonl` → 写 `daily_summary/<date>.json/.md`。
-   - 核心展示：存在 `unified_ab50_dtcool0` 时标题自动前置 `统一组合`；正文首屏为 4 格明日宏观 KPI 条 + **统一组合 Hero 卡片**（浅蓝抬头 + 大号累计收益% + `最大回撤 MDD% / 可用现金 / 持仓市值` 3 列微网格 + 推导/持仓）→ 三大参考子柱细线账本。
+   - 输入：`shadow-eod` 查当日 `daily_kline_v1` 收盘价结算启用策略 NAV → 更新 `macro_regime_history.jsonl` → 写 `daily_summary/<date>.json/.md`。
+   - 核心展示：仅当存在 `email=true` 策略时发信；存在 `unified_ab50_dtcool0`（且 `email=true`）时标题自动前置 `统一组合`；正文首屏为 4 格明日宏观 KPI 条 + **统一组合 Hero 卡片**（浅蓝抬头 + 大号累计收益% + `最大回撤 MDD% / 可用现金 / 持仓市值` 3 列微网格 + 推导/持仓）→ 当前 `email=true` 子柱细线账本。
 
 ---
 

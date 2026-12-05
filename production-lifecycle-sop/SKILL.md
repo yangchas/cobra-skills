@@ -41,23 +41,23 @@ description: 量化生产生命周期标准化 SOP：规范“两库一总账”
 
 ---
 
-## 三、策略准入与增删全套契约（6 联单铁律）
+## 三、策略准入与增删全套契约（声明式配置 + 6 联单铁律）
 
-任何新策略注册进 `engine.py`（`all_strategy_specs`）前必须明确：
+任何新策略注册进 `engine.py`（`all_strategy_specs`）前必须完整声明 `StrategySpec` 能力元数据（`display_name`、`short_name`、`mail_slots`、`sell_time_label`、`data_needs`、`uses_ice_gate`、`uses_sector_funnel`、`strict_buy_quotes`、`strict_execution_fallback`），并明确：
 1. **Regime 门控与时点对齐**：门控截止时间 $\le$ 买入时间。
 2. **买卖精确切片**：明确 `buy_quotes_attr`、`sell_quotes_attr` 与 `lu_hold` 涨停持股规则。
 3. **监管预警联动**：必须明确当 `preopen_market_history` 中 `high_board_crowd_alert == True`（昨日正向严重异动 $\ge 3$ 家）时的处理动作（降仓、缩减 Top-K 为 1、或空仓）。
-4. **发信归属档位**：纳入下文指定的固定邮件窗口之一。
-5. **影子验证与开关**：新策略先设 `enabled=False` 观察，确认实盘信号无误后再通过审批设 `enabled=True`。
-6. **中文展示名**：同步登记到 `mailer.py`，避免邮件出现裸英文代码。
+4. **发信归属档位**：通过 `mail_slots` 纳入固定邮件窗口之一；`adapters.py` / `cli.py` / `mailer.py` 将按元数据自动驱动数据查询、邮件渲染与静默跳过。
+5. **影子验证与双层开关**：在 `strategies.json` 中支持 `"enabled"`（是否跑选股/账本）与 `"email"`（默认等于 `enabled`；设 `false` 可后台静默跑影子账本但不进邮件）；新策略可先 `enabled=true, email=false` 静默观察，确认无误再开 `email=true`。
+6. **统一组合适配**：`unified_ab50_dtcool0` 在 `strategies.json` 中通过 `"pillars"` 与 `"params"` 配置子柱清单和仓控参数，运行时自动取 `pillars ∩ enabled` 动态运行。
 
 **策略新增/退役必须同步收口全套 6 联单（严禁只改开关留僵尸）**：
-1. `/home/exedev/core-data/shadow_strategies/strategies.json`（开关与退役说明，历史账本保留留档）；
-2. `engine.py` / `unified_portfolio.py`（规则与组合依赖校验）；
-3. `adapters.py`（按当前启用策略动态裁剪 TD 查询，退役策略不得继续白扫 `limit_up_detail_v1` 或无用 Tick 切片）；
-4. `cli.py`（退役独立发信入口必须加硬跳过保护，如 `_v1_open`）；
-5. `mailer.py`（清理过时文案/脚注，补齐中文展示名、来源标签与推导链，绝不出现“未知/板块未知”）；
-6. `/home/exedev/core-data/guardian-native/config.json`（关闭退役调度事件，并解除其他任务对其遗留的 `depends_on` 依赖）。
+1. `/home/exedev/core-data/shadow_strategies/strategies.json`（配置 `enabled`、`email`、`pillars`/`params` 与退役说明，历史账本保留留档）；
+2. `engine.py` / `unified_portfolio.py`（注册或维护 `StrategySpec` 声明式元数据与组合规则）；
+3. `adapters.py`（核验 `data_needs` 动态裁剪生效，确保关闭/退役策略不白扫 `limit_up_detail_v1`、`plate_members` 或无用 Tick 切片）；
+4. `cli.py`（核验该时段全关或全部 `email: false` 时静默跳过发信，不发空邮件）；
+5. `mailer.py`（核验中文展示名、条件区块隐藏及单测硬契约，绝不出现关闭策略残留或“未知/板块未知”）；
+6. `/home/exedev/core-data/guardian-native/config.json`（若涉及独立调度事件，同步启停事件并清理遗留的 `depends_on` 依赖）。
 
 ---
 

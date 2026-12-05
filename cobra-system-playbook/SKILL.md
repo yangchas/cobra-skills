@@ -73,7 +73,8 @@ description: >-
 2. **双守护进程**：
    - **`tickd.service`**（C++ 行情核心）：当前软链 `/home/exedev/services/tickd/current/content/bin/tickd`，消费实时行情写 Redis + TD `stock_tick_v2`（**`09:45:59` 自动截停写库**）与 `auction_snapshot_v2`。
    - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`，由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
-3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`）：
+3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`，C1701–C1703 已完成声明式解耦与全配置化）：
    - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；
-   - **统一单账户实盘组合**：`unified_ab50_dtcool0`（早盘双轨 ≤50% + 单票 ≤20% + `dt_s3` 连日冷却 + `b1` 熊市绿灯 50%/牛市 100%）。
+   - **统一单账户实盘组合**：`unified_ab50_dtcool0`（通过 `pillars` 与 `params` 配置早盘双轨 ≤50% + 单票 ≤20% + `dt_s3` 连日冷却 + `b1` 熊市绿灯 50%/牛市 100%，并按 `pillars ∩ enabled` 动态适配子柱启停）；
+   - **双层开关语义**：`"enabled": false` 彻底跳过选股、TD 查询、账本与邮件；`"enabled": true, "email": false` 后台静默跑账本但不在邮件中显示；同一时段下所有策略均关闭或 `email: false` 时，自动**静默不发信**（跳过无谓 TD 查询）；
    - 所有已证伪/冗余旧策略统一设 `enabled: false` 保留历史账本留档，绝不直接删历史文件。
