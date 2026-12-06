@@ -38,7 +38,7 @@
 | Dataset | 当前行数 | 来源 | 实测刷新节奏 | 消费与缓存注意 |
 | :--- | :---: | :--- | :--- | :--- |
 | `plate_members` | ~88,910 | `kaipan_getHisPlateIds` | **交易日多次刷新**：`09:00:34`、`11:30`、`11:45`、`15:00`、`15:20`、`15:40`、`17:45`、`19:30` | TD 直接拉全量需 `15.7~18.2s`；`TDReader.read_members` 已走 Redis `core:cache:data:plate_members:{version}`（24h TTL，`0.36s`），由 `09:26` 发信后尾置预热当天 `09:00` 版本 |
-| `stock_static` | ~5,225 | `baostock_stock_basic` | **每个交易日 `08:50` 刷新**（`C1707/C1708` 已设 `dataset_refresh_days={"stock_static": 1}`，仅 1 次 Baostock 调用约 2s） | 含最新 `name`、`is_st`、`listing_date`；实盘 4 入口优先读 TD `as_of -> latest`（`0.47s`），彻底消除周中新 ST 盲区 |
+| `stock_static` | ~5,225 | `baostock_stock_basic` | **每个交易日 `08:50` 刷新**（`C1707/C1708` 已设 `dataset_refresh_days={"stock_static": 1}`，1 次 BaoStock 调用实测耗时 ~`68.5s`，窗口超时 `901s`） | 含最新 `name`、`is_st`、`listing_date`；实盘 4 入口优先读 TD `as_of -> latest`（`0.47s`），彻底消除周中新 ST 盲区 |
 | `plate_registry` | ~709 | 板块字典 | 低频更新 | 板块代码→名称与 `THEME/NICHE` 分类 |
 | `stock_listing` | 全市场 | 上市日期快照 | 随静态更新 | 过滤新股上市首日规则 |
 

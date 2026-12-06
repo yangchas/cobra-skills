@@ -38,13 +38,18 @@ description: >-
 [4. 5关红队验收 & 审Diff] ──▶ [5. --no-ff合并 & 复跑单测] ──▶ [6. 原子上线SOP] ──▶ [7. 实盘巡检]
 ```
 
-### 合并 `main` 前强制 5 关红队验收门禁（Step 4 必过，缺一不合）
-**绝不把“跑通正向单测”当验收**；每张生产代码/配置卡合并 `main` 前，主代理必须亲自过完这 5 关：
+### 合并 `main` 前强制 5 关红队验收门禁（Step 4 机器硬拦截，缺一不合）
+**绝不把“跑通正向单测”当验收**；每张生产代码/配置卡合并 `main` 前，主代理**必须执行机器硬门禁脚本并拿到 `REDTEAM_GATE: PASS`（退出码 `0`）**：
+```bash
+/home/exedev/services/engine-next/shared/venv/bin/python \
+  /home/exedev/repos/.worktrees/Cxxxx/scripts/redteam_gate.py --check-live
+```
+该脚本自动锁死以下 5 关（同时禁止通过 `PYTEST_ADDOPTS` 绕过）：
 1. **跨日状态转移关（State-Transition）**：凡改策略/仓控/开关，必测 **`T-1` 带真实隔夜持仓 → `T` 日切开关（`on / drain / off / email=false`）**，严禁只测空仓单日快照。
-2. **产物下游扇出关（Downstream Consumer Audit）**：凡改任何持久化产物（`daily_summary`、`strategies.json`、`preopen_market_history`、TD 表、Redis Key），合并前必全仓 `grep` 核对**所有下游消费方**（含大盘复盘 `email_board.py` 等跨模块读者）。
+2. **产物下游扇出关（Downstream Consumer Audit）**：凡改任何持久化产物（`daily_summary`、`strategies.json`、`preopen_market_history`、TD 表、Redis Key），合并前必全仓 `grep` 并跑下游集成测试（含大盘复盘 `email_board._render_shadow_strategy_section` 等跨模块读者）。
 3. **二维真值表 + 负向断言关（Matrix + Negative Assertions）**：凡改配置开关，必须列出关键交叉组合矩阵，**强制断言负向禁止项**（`TDReader 0 次调用`、`发信 0 封`、`被关策略名与旧文案 0 处残留`）。
 4. **干净最小配置关（Clean-Room Default Check）**：不能只拿全量生产配置测——必须额外用**“只写 1 行策略的最小配置文件”**和**“无配置文件”**跑一遍，专门炸出隐藏的错误代码默认值。
-5. **合并前红队 3 问（内置对抗自审）**：合并前主动自问并实证：*① 怎么改配置或造边界数据能把刚写的代码打挂？② 全系统还有谁在读我动过的文件/表？③ 明日 `08:35–17:45` 实盘时间线哪一分钟冷启动或并发会翻车？*
+5. **单仓底盘 + 合并前红队 3 问**：校验 `guardian_handler`、`static_data_refresh`、`guardiand validate` 与 `strategies.json`，并主动自问：*① 怎么改配置或造边界数据能把刚写的代码打挂？② 全系统还有谁在读我动过的文件/表？③ 明日 `08:35–17:45` 实盘时间线哪一分钟冷启动或并发会翻车？*
 
 ### 派卡 vs 主代理直操硬边界（呼应全局规则）
 - **必须派卡**（`/home/exedev/fw/cards/Cxxxx.md` + `/home/exedev/fw/bin/dispatch`）：
