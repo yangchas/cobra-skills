@@ -64,7 +64,7 @@ description: 量化生产生命周期标准化 SOP：规范“两库一总账”
 ## 四、邮件收发边界（单一事实源引用）
 
 遵循 **“实时策略与大盘看板解耦，盘前合发、盘中汇总、盘后复盘”**。
-- 完整的全天邮件时段表（策略邮件 `mailer.py` vs 大盘看板 `engine_core-live/email_board.py`）、盘中数据链与 UI 单测硬契约，统一维护于 **[mail-pipeline-and-ui-spec.md](../cobra-data-scheduler-atlas/references/mail-pipeline-and-ui-spec.md)**（本文件不重复抄表，防漂移）。
+- 完整的全天邮件时段表（策略邮件 `mailer.py` vs 大盘看板 `engine_core/email_board.py`）、盘中数据链与 UI 单测硬契约，统一维护于 **[mail-pipeline-and-ui-spec.md](../cobra-data-scheduler-atlas/references/mail-pipeline-and-ui-spec.md)**（本文件不重复抄表，防漂移）。
 - 盘前实时状态与事件开关一律通过 `cobra-data-scheduler-atlas/scripts/inspect_live_state.py` 实测确认。
 
 ---
@@ -72,6 +72,6 @@ description: 量化生产生命周期标准化 SOP：规范“两库一总账”
 ## 五、上线原子检查单（防“最后一公里事故”）
 
 完整命令见 **[guardian-scheduler-and-phases.md](../cobra-data-scheduler-atlas/references/guardian-scheduler-and-phases.md)**。凡涉及生产变更，必须按顺序完成 3 项原子核验：
-1. **双仓落位核查**：确认改动落在正确生效仓（策略与 `tickd` → `/home/exedev/repos/engine_core` `main`；竞价封单与大盘看板 → `/home/exedev/repos/engine_core-live`）。
+1. **统一单主仓与 5 关红队验收核查**：确认改动在独立 worktree 通过 `cobra-system-playbook` 的 5 关红队验收门禁后 `--no-ff` 合入干净的 `/home/exedev/repos/engine_core` `main`（全量策略、看板、`tickd` 均已统一归口此仓）。
 2. **`guardiand` 校验 → 平滑重启 → `heartbeat.json` 核验**：校验输出 `VALID`、`SIGTERM` 后新 PID 存活、`heartbeat.json` 加载新 `config_version` 与 `config_hash`。
 3. **`tickd` 发版核验（如涉及）**：`CORE_DATA_ROOT=/home/exedev/core-data bash make.sh --full --self-test` 全绿 → 独立 release 目录 + 原子软链 → `systemctl restart tickd` → 日志 `redis=ok | tdengine=ok | source=ok`。

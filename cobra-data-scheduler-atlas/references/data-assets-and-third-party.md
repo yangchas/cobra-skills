@@ -38,7 +38,7 @@
 | Dataset | 当前行数 | 来源 | 实测刷新节奏 | 消费与缓存注意 |
 | :--- | :---: | :--- | :--- | :--- |
 | `plate_members` | ~88,910 | `kaipan_getHisPlateIds` | **交易日多次刷新**：`09:00:34`、`11:30`、`11:45`、`15:00`、`15:20`、`15:40`、`17:45`、`19:30` | TD 直接拉全量需 `15.7~18.2s`；`TDReader.read_members` 已走 Redis `core:cache:data:plate_members:{version}`（24h TTL，`0.36s`），由 `09:26` 发信后尾置预热当天 `09:00` 版本 |
-| `stock_static` | ~5,225 | `baostock_stock_basic` | **约每周一 `08:50` 刷新**（`11-09`、`11-16`、`11-23`、`12-01`、`12-03`） | 含最新 `name`、`is_st`、`listing_date`；实盘 4 入口已优先读 TD `as_of -> latest`，读取耗时 `0.47s`；**注意周中突发 ST 仍有数日空窗，真资金实盘前需改日更** |
+| `stock_static` | ~5,225 | `baostock_stock_basic` | **每个交易日 `08:50` 刷新**（`C1707/C1708` 已设 `dataset_refresh_days={"stock_static": 1}`，仅 1 次 Baostock 调用约 2s） | 含最新 `name`、`is_st`、`listing_date`；实盘 4 入口优先读 TD `as_of -> latest`（`0.47s`），彻底消除周中新 ST 盲区 |
 | `plate_registry` | ~709 | 板块字典 | 低频更新 | 板块代码→名称与 `THEME/NICHE` 分类 |
 | `stock_listing` | 全市场 | 上市日期快照 | 随静态更新 | 过滤新股上市首日规则 |
 
@@ -58,7 +58,7 @@
 | `q2:<symbol>` | `tickd` | 实时个股最新盘口与竞价锚点（~5,228 键） | 盘中实时覆盖 |
 | `core:auction:full:<date>:0920\|0924\|0925` (+ `:meta`) | `tickd` | 全市场竞价快照（`09:25:06` **先写 Redis 仅 15ms**，再写 TD） | 供 `auction_seal_facts_0926` / `auction_report_0926` 秒读，防 TD 竞态 |
 | `core:cache:data:plate_members:{version}` | `TDReader.read_members` | gzip 压缩的 `plate_members` JSON，按 TD `(version, sha256, row_count)` 强校验 | `EX=86400`（24h），`09:26` 发信后自动预热 |
-| `core:cache:data:*` / `core:view:*` | `engine_core-live` 采集任务 | 当日热板、涨停池、盘中检查点、封单事实视图 | 自动过期，不落持久磁盘 |
+| `core:cache:data:*` / `core:view:*` | `engine_core` 采集任务 | 当日热板、涨停池、盘中检查点、封单事实视图 | 自动过期，不落持久磁盘 |
 | `core:mail:sent:*` | `report_mailer` | 大盘报告邮件去重键（策略邮件另用本地 `shadow_mail/delivery.sqlite3`） | 防止重试重复发信 |
 
 ---

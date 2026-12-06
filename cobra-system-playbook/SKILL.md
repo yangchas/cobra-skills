@@ -35,8 +35,16 @@ description: >-
                                                         │
      ┌──────────────────────────────────────────────────┘
      ▼
-[4. 实数验收 & 审Diff] ──▶ [5. --no-ff合并 & 复跑单测] ──▶ [6. 原子上线SOP] ──▶ [7. 红队审计]
+[4. 5关红队验收 & 审Diff] ──▶ [5. --no-ff合并 & 复跑单测] ──▶ [6. 原子上线SOP] ──▶ [7. 实盘巡检]
 ```
+
+### 合并 `main` 前强制 5 关红队验收门禁（Step 4 必过，缺一不合）
+**绝不把“跑通正向单测”当验收**；每张生产代码/配置卡合并 `main` 前，主代理必须亲自过完这 5 关：
+1. **跨日状态转移关（State-Transition）**：凡改策略/仓控/开关，必测 **`T-1` 带真实隔夜持仓 → `T` 日切开关（`on / drain / off / email=false`）**，严禁只测空仓单日快照。
+2. **产物下游扇出关（Downstream Consumer Audit）**：凡改任何持久化产物（`daily_summary`、`strategies.json`、`preopen_market_history`、TD 表、Redis Key），合并前必全仓 `grep` 核对**所有下游消费方**（含大盘复盘 `email_board.py` 等跨模块读者）。
+3. **二维真值表 + 负向断言关（Matrix + Negative Assertions）**：凡改配置开关，必须列出关键交叉组合矩阵，**强制断言负向禁止项**（`TDReader 0 次调用`、`发信 0 封`、`被关策略名与旧文案 0 处残留`）。
+4. **干净最小配置关（Clean-Room Default Check）**：不能只拿全量生产配置测——必须额外用**“只写 1 行策略的最小配置文件”**和**“无配置文件”**跑一遍，专门炸出隐藏的错误代码默认值。
+5. **合并前红队 3 问（内置对抗自审）**：合并前主动自问并实证：*① 怎么改配置或造边界数据能把刚写的代码打挂？② 全系统还有谁在读我动过的文件/表？③ 明日 `08:35–17:45` 实盘时间线哪一分钟冷启动或并发会翻车？*
 
 ### 派卡 vs 主代理直操硬边界（呼应全局规则）
 - **必须派卡**（`/home/exedev/fw/cards/Cxxxx.md` + `/home/exedev/fw/bin/dispatch`）：
@@ -65,16 +73,19 @@ description: >-
 
 ---
 
-## 四、运行时拓扑防踩坑速查（双仓 + 双服务）
+## 四、运行时拓扑防踩坑速查（单主仓 + 双守护进程）
 
-1. **双代码仓隔离（极易踩坑！）**：
-   - `/home/exedev/repos/engine_core`（`main` 分支）：**所有策略任务**（`preopen_market_history_0845`、`c6_preopen_signal`、`shadow_strategy_0946`、`shadow_strategy_eod_1525`）与 **C++ `tickd` 源码**均在此仓。合入 `main` 后策略任务立即生效。
-   - `/home/exedev/repos/engine_core-live`（detached HEAD，含本地 `email_board.py`）：**所有旧链路行情看板任务**（`auction_seal_facts_0926`、`auction_report_0926`、`open_report_0935/0945`、`close_recap`、`night_recap`）实际执行此目录。修改竞价封单或看板源码时，若只合入 `engine_core` 未同步 `engine_core-live`，生产根本不生效！
+1. **统一单主仓运行（`C1708` 已彻底终结 `engine_core-live` 双仓割裂）**：
+   - `/home/exedev/repos/engine_core`（干净 `main` 分支，严禁在主仓直接开发，所有改码均走 `/home/exedev/repos/.worktrees/Cxxxx`）：**全量 `guardiand` 任务**（策略任务、`preopen_market_history_0845`、`static_data_refresh_0850`、`auction_seal_facts_0926`、`auction_report_0926`、`open_report_0935/0945`、`close_recap`、`night_recap`）与 **C++ `tickd` 源码**全部统一运行于此仓，合入 `main` 后全链路立即一致生效。
+   - `/home/exedev/repos/engine_core-live` 已退出生产调度（仅作干净只读镜像留存，无任何 `guardiand` handler 指向）。
 2. **双守护进程**：
    - **`tickd.service`**（C++ 行情核心）：当前软链 `/home/exedev/services/tickd/current/content/bin/tickd`，消费实时行情写 Redis + TD `stock_tick_v2`（**`09:45:59` 自动截停写库**）与 `auction_snapshot_v2`。
-   - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`，由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
-3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`，C1701–C1703 已完成声明式解耦与全配置化）：
-   - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；
-   - **统一单账户实盘组合**：`unified_ab50_dtcool0`（通过 `pillars` 与 `params` 配置早盘双轨 ≤50% + 单票 ≤20% + `dt_s3` 连日冷却 + `b1` 熊市绿灯 50%/牛市 100%，并按 `pillars ∩ enabled` 动态适配子柱启停）；
-   - **双层开关语义**：`"enabled": false` 彻底跳过选股、TD 查询、账本与邮件；`"enabled": true, "email": false` 后台静默跑账本但不在邮件中显示；同一时段下所有策略均关闭或 `email: false` 时，自动**静默不发信**（跳过无谓 TD 查询）；
+   - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`（当前 `config_version=66`），由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
+3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`，`C1701–C1706` 已完成白名单解耦与全配置化）：
+   - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；代码默认仅启用此 3 柱，且存在 `strategies.json` 时启用**严格白名单制**（未显式开启一律关闭，零僵尸复活）；
+   - **统一单账户实盘组合**：`unified_ab50_dtcool0`（通过 `pillars` 与 `params` 插件化编排任意已注册早盘/盘中子柱，运行时按 `pillars ∩ enabled` 动态适配）；
+   - **三态运行 + 独立发信开关**：
+     - `"enabled": false` → 彻底跳过选股、TD 查询、账本与邮件；
+     - `"mode": "drain"`（或 `"enabled": "drain"`）→ **只卖不买清仓过渡态**：有隔夜持仓时仅卖出并完成当日 EOD 结算，卖空后次日自动 0 查询静默关停；
+     - `"enabled": true, "email": false` → 后台静默跑账本，**既不进策略邮件也不进 `daily_summary` / `17:40 close_recap`**；若子柱全设 `email: false` 而仅 `unified` 设 `email: true`，`09:26` 自动切为“统一组合早盘指令”模式正常发信；某时段无任何需展示策略时静默跳过且 0 次重 TD 查询。
    - 所有已证伪/冗余旧策略统一设 `enabled: false` 保留历史账本留档，绝不直接删历史文件。

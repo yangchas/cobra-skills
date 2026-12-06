@@ -9,14 +9,17 @@
 | 体系 | 代码入口 | 启用时段（ON） | 停用时段（OFF） | 收件人策略与去重 |
 | :--- | :--- | :--- | :--- | :--- |
 | **A. 策略交易邮件** | `/home/exedev/repos/engine_core/src/engine_core/strategy_engine/mailer.py` | `09:26:00` 竞价预判<br>`09:46:05` 盘中确认<br>`17:35+` 盘后复盘 | `09:32:10` V1 开盘（`v1_h3_cont_2m` 已退役 + 硬跳过） | 仅允许 `RECIPIENT = '412826313@qq.com'`；独立 SQLite 去重 `core-data/shadow_mail/delivery.sqlite3`（带 `X-Core-Report-SHA256`） |
-| **B. 大盘/板块行情报告** | `/home/exedev/repos/engine_core-live/src/engine_core/email_board.py` | `09:26:30` 竞价全景 V6<br>`09:35:10` 开盘速览<br>`09:45:30` 09:45 板块<br>`17:40:00` 收盘复盘<br>`01:00:00` 隔夜复盘 | `09:32:10`、`09:40:10` | `report_mailer` + Redis `core:mail:sent:*`；`close_recap` 尾部自动挂载 `shadow_strategies/daily_summary/<date>.json` |
+| **B. 大盘/板块行情报告** | `/home/exedev/repos/engine_core/src/engine_core/email_board.py` | `09:26:30` 竞价全景 V6<br>`09:35:10` 开盘速览<br>`09:45:30` 09:45 板块<br>`17:40:00` 收盘复盘<br>`01:00:00` 隔夜复盘 | `09:32:10`、`09:40:10` | `report_mailer` + Redis `core:mail:sent:*`；`close_recap` 尾部自动挂载 `shadow_strategies/daily_summary/<date>.json`（已按 `email=true` 过滤，不泄漏静默策略） |
 
 ---
 
-## 二、策略邮件盘中完整数据链与声明式开关契约（C1701–C1703）
+## 二、策略邮件盘中完整数据链与声明式开关契约（C1701–C1706）
 
-- **声明式元数据驱动**：`StrategySpec`（`engine.py`）显式声明 `display_name`、`short_name`、`mail_slots`、`sell_time_label`、`data_needs`、`uses_ice_gate`、`uses_sector_funnel`、`strict_buy_quotes`、`strict_execution_fallback`；`adapters.py`、`cli.py`、`mailer.py` 全部由元数据与 `strategies.json` 驱动，不再硬编码策略名单。
-- **配置化发信与静默跳过**：每个策略支持 `"enabled": bool`（关停则跳过 TD 查询/选股/账本/发信）与 `"email": bool`（默认等于 `enabled`，设为 `false` 时后台静默记账但不出现在邮件中）；当某一邮件档位（`09:26` / `09:32` / `09:46` / `18:10`）下所有策略均关闭或 `email: false` 时，**直接静默跳过发信（`email_status='skipped'`）**，不发空壳邮件；策略关闭后其专属区块（如 `c6` 的冰点门控、`b1` 的大盘与板块漏斗、`dt_s3` 的连日冷却条）自动隐藏不渲染。
+- **声明式元数据驱动**：`StrategySpec`（`engine.py`）显式声明 `display_name`、`short_name`、`mail_slots`、`sell_time_label`、`data_needs`、`uses_ice_gate`、`uses_sector_funnel`、`strict_buy_quotes`、`strict_execution_fallback`、`portfolio_sleeve`、`supports_dt_cooldown`；`adapters.py`、`cli.py`、`mailer.py`、`unified_portfolio.py` 全部由元数据与 `strategies.json` 驱动。
+- **三态运行 + 配置化发信与静默跳过**：
+  - 每个策略支持 `"enabled": true/false`、`"mode": "drain"`（只卖不买清仓过渡态，卖空后次日自动 0 查询静默退出）与 `"email": bool`（设 `false` 时后台静默记账，**既不进策略邮件也不进 `daily_summary` / `17:40 close_recap`**）；
+  - 当子柱全设 `email: false` 而 `unified_ab50_dtcool0` 设 `enabled: true, email: true` 时，`09:26` 自动进入“统一组合早盘指令”模式正常发信（只展示属于 `unified` 的早盘买单与仓控/冷却信息）；
+  - 当某一邮件档位无任何需展示策略时，**直接静默跳过发信（`email_status='skipped'`）且 0 次重 TD 查询**；策略关闭后其专属区块自动隐藏不渲染。
 
 1. **`09:26:00` 竞价预判 (`build_auction_preopen_email`)**：
    - 输入：`load_live_auction_preopen_inputs`（按启用策略的 `data_needs` 按需拉取，全关时 0 次重 TD 查询）→ TD `daily_kline_v1` (90d) + `stock_tick_v2` (`09:24:30~09:25:05` 含撮合兜底) + TD `stock_static` (`as_of`) + 本地 `macro_regime_history.jsonl` + `preopen_market_history/<date>.json` + `unified_ab50_dtcool0.json`（仅在 `dt_s3` 启用且 `unified` 含 `dt_s3` 时判定 `dt_cooled_today`）。

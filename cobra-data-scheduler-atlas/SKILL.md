@@ -29,7 +29,7 @@ description: >-
    - 写库避碰铁律（`tickd` `09:45:59` 截停写库、`09:25:06` Redis 先写）
    - `guardiand` 校验平滑重启与 `tickd` C++ 原子软链发版命令
 3. **双邮件体系与 UI 视觉规范**：[mail-pipeline-and-ui-spec.md](./references/mail-pipeline-and-ui-spec.md)
-   - 策略邮件（`engine_core/strategy_engine/mailer.py`）vs 大盘看板邮件（`engine_core-live/email_board.py`）全天对照
+   - 策略邮件（`engine_core/strategy_engine/mailer.py`）vs 大盘看板邮件（`engine_core/email_board.py`）全天对照
    - 盘中完整数据链追踪（`08:45` → `09:26:00` → `09:46:05` → `17:35+`）
    - “量化交易桌指令单” UI Token 规范与策略邮件单测硬契约
 
@@ -45,9 +45,8 @@ description: >-
 - **“两库一总账”边界**：
   - 历史事实 → **TDengine**；盘中实时与热缓存 → **Redis（必须带 TTL）**；每日盘前运行总账 → `/home/exedev/core-data/shadow_strategies/preopen_market_history/<YYYY-MM-DD>.json`。
   - 严禁在 `/home/exedev/core-data/` 额外自建磁盘缓存目录。
-- **双仓分工不可混**：
-  - `strategy_engine`（策略选股、影子账本、策略邮件）跑 `/home/exedev/repos/engine_core/src`；
-  - `auction_seal_facts` / `auction_report_0926` / `open_report_0935/0945` / `close_recap` / `night_recap` 跑 `/home/exedev/repos/engine_core-live/src`。
+- **统一单仓运行（`C1708` 已合并归口）**：
+  - 全量策略任务、`tickd` 源码以及 `auction_seal_facts` / `auction_report_0926` / `open_report_0935/0945` / `close_recap` / `night_recap` 全部统一运行于干净的 `/home/exedev/repos/engine_core`（`main` 分支）；所有开发改动必须在 `/home/exedev/repos/.worktrees/Cxxxx` 完成验收后再合入 `main`。
 - **关键实盘时序红线**：
   - `09:25:06`：`tickd` 先写 Redis `core:auction:full:0925`（~15ms），再写 TD `auction_snapshot_v2`（~09:25:12 落完）；
   - `09:26:00`：`c6_preopen_signal` 独立发竞价策略邮件（~3.9s 落箱），发信后尾置预热当天 `09:00` 新版 `plate_members` 到 Redis；
