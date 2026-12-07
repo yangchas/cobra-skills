@@ -69,6 +69,7 @@ description: >-
 | 任务场景 | 必读 Skill | 说明 |
 | :--- | :--- | :--- |
 | 查数据表、三方源、刷新频率、`guardiand` 调度、双邮件链路 | [cobra-data-scheduler-atlas](../cobra-data-scheduler-atlas/SKILL.md) | 查清 TDengine / Redis / 调度 / 邮件真相源，**禁止凭记忆猜表名和触发点** |
+| 复盘今日/近期盘面、多时间点演化、查谁先砸盘/资金动向、情绪与心理推演 | [intraday-tape-forensic-review](../intraday-tape-forensic-review/SKILL.md) | **严禁只看日 K 偷懒**；必须用内置脚本实跑 `09:20→09:25` 竞价变脸 + `09:30→09:45` 逐分钟大成交资金 + 连板/昨日炸板/昨日热板演化 |
 | 从交易直觉挖掘新策略、双窗口回测、统一仓控压测 | [strategy-discovery-sop](../strategy-discovery-sop/SKILL.md) | 7 阶段发现流程（含 Stage 7 单账户统一仓控与 Bootstrap） |
 | 离散选股规则、Top-K、非重叠资金袖账本、摩擦力压测 | [strategy-backtest-mining](../strategy-backtest-mining/SKILL.md) | 标准 NumPy 账本模板与现役三柱相关性基线 |
 | 竞价（09:15–09:25）与开盘（09:30–09:32）连续因子挖掘 | [opening-auction-factor-mining](../opening-auction-factor-mining/SKILL.md) | 因子 IC/IR、分层单调性、五支柱偏回归与三层晋级漏斗 |
