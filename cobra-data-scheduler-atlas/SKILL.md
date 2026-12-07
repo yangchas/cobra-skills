@@ -51,4 +51,4 @@ description: >-
   - `09:25:06`：`tickd` 先写 Redis `core:auction:full:0925`（~15ms），再写 TD `auction_snapshot_v2`（~09:25:12 落完）；
   - `09:26:00`：`c6_preopen_signal` 独立发竞价策略邮件（~3.9s 落箱），发信后尾置预热当天 `09:00` 新版 `plate_members` 到 Redis；
   - `09:45:59`：`tickd` 自动截停写 `market_data1.stock_tick_v2`；
-  - `09:46:05`：`shadow_strategy_0946` 启动（安全避开写库争抢），命中 Redis `plate_members` 缓存约 `6.8s` 完成（~`09:46:12` 落箱）。
+  - `09:48:30`：`shadow_strategy_0946` 启动（避开 `tickd` `09:45:59` 写库与 `09:45:05~09:48:18` `intraday_45` 切片争抢），命中 Redis `plate_members` 缓存约 `6.8~14s` 完成。

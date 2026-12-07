@@ -64,16 +64,16 @@ def load_redis_q2(day):
         for s, d in zip(syms, pipe.execute()):
             if not d:
                 continue
-            px = int(d.get("px", 0)) / 1000.0
-            pc = int(d.get("pc", 0)) / 1000.0
-            op = int(d.get("a25", 0)) / 1000.0
-            hi = int(d.get("mx", 0)) / 1000.0
-            lo = int(d.get("mn", 0)) / 1000.0
-            amt = float(d.get("amt", 0))
+            px = int(d.get("px") or 0) / 1000.0
+            pc = int(d.get("pc") or 0) / 1000.0
+            op = (int(d.get("a25") or 0) or int(d.get("a24") or 0)) / 1000.0
+            hi = int(d.get("mx") or 0) / 1000.0
+            lo = int(d.get("mn") or 0) / 1000.0
+            amt = float(d.get("amt") or 0)
             if px > 0 and pc > 0:
                 out[s] = {"op": op, "hi": hi, "lo": lo, "cl": px, "pc": pc,
                           "pct": (px - pc) / pc * 100.0, "amt": amt,
-                          "a1a": float(d.get("a1a", -1)), "b1a": float(d.get("b1a", -1))}
+                          "a1a": float(d.get("a1a", -1)), "b1a": float(d.get("b1a", -1)), "_from_q2": True}
         return out
     except Exception:
         return {}
@@ -82,7 +82,7 @@ def load_redis_q2(day):
 def print_redis_hot_plates(day):
     try:
         r = redis.Redis(host="127.0.0.1", port=6379, db=0, decode_responses=True, socket_timeout=2)
-        hp_keys = sorted(r.keys(f"core:cache:data:hot_plates:{day}:sha256-*"))
+        hp_keys = sorted(r.scan_iter(match=f"core:cache:data:hot_plates:{day}:sha256-*", count=500))
         snaps = []
         for k in hp_keys:
             try:
@@ -118,9 +118,20 @@ def main():
     conn = connect_td()
     cur = conn.cursor()
 
-    # Determine available trading dates
+    # Determine available trading dates (include intraday auction_snapshot_v2 date before 15:05 kline arrives)
     cur.execute("SELECT DISTINCT ts FROM core_data.daily_kline_v1 WHERE ts >= '2026-10-01 00:00:00' ORDER BY ts")
-    avail_dates = sorted({str(r[0])[:10] for r in cur.fetchall()})
+    avail_set = {str(r[0])[:10] for r in cur.fetchall()}
+    try:
+        cur.execute("SELECT LAST(trade_date) FROM market_data1.auction_snapshot_v2")
+        row_auc = cur.fetchone()
+        if row_auc and row_auc[0]:
+            ad_raw = str(row_auc[0])[:10]
+            ad_norm = ad_raw if "-" in ad_raw else f"{ad_raw[:4]}-{ad_raw[4:6]}-{ad_raw[6:8]}"
+            if len(ad_norm) == 10 and ad_norm >= "2026-10-01":
+                avail_set.add(ad_norm)
+    except Exception:
+        pass
+    avail_dates = sorted(avail_set)
 
     if args.days:
         target_days = [x.strip() for x in args.days.split(",") if x.strip()]
@@ -262,6 +273,12 @@ def main():
         # --- STEP 2: MINUTE-BY-MINUTE POST-OPEN (09:30 -> 09:45) ---
         snaps = {c: adapters._ticks(reader, d, c) for c in CUTS}
         s45_ref = snaps["09:45:30"] or snaps["09:45:00"]
+        if snaps["09:30:10"]:
+            for s_q, r_q in snaps["09:30:10"].items():
+                if s_q in k_by_day[d] and k_by_day[d][s_q].get("_from_q2"):
+                    om = float(r_q.get("o_milli") or 0) / 1000.0
+                    if om > 0:
+                        k_by_day[d][s_q]["op"] = om
         top50 = set(sorted(s45_ref.keys(), key=lambda s: -float(s45_ref[s].get("amt_yuan") or 0))[:50])
 
         print("\n[STEP 2] 开盘15分钟逐分钟宽度、量能斜率与 Top50 抽血背离")
@@ -310,8 +327,14 @@ def main():
         print("\n[STEP 3] 开盘大成交资金取证 (09:30→09:35 抢筹/砸盘 在 09:35→09:45 的接力与拐点元凶)")
         s30, s35, s45 = snaps["09:30:10"], snaps["09:35:00"], s45_ref
         surge, dumps, rev_dump, rev_buy = [], [], [], []
-        peak_c = max([c for c in ["09:31:00", "09:33:00", "09:35:00"] if c in med_by_c], key=lambda c: med_by_c[c])
-        spk = snaps[peak_c]
+        peak_cands = [c for c in ["09:31:00", "09:33:00", "09:35:00"] if c in med_by_c]
+        if not peak_cands or not s30 or not s35 or not s45:
+            print("  (无 09:30~09:45 连续竞价分笔数据)")
+            spk = {}
+            peak_c = "N/A"
+        else:
+            peak_c = max(peak_cands, key=lambda c: med_by_c[c])
+            spk = snaps[peak_c]
 
         for s, r45 in s45.items():
             if s not in s30 or s not in s35 or s not in spk:
@@ -346,10 +369,11 @@ def main():
             t10 = dumps[:10]
             print(f"  09:30→35 砸盘Top10 在 35→45 反抽率: {sum(1 for x in t10 if x[6]>0)}/10 (均Δ {avg([x[6] for x in t10]):+.2f}pp) | " +
                   ", ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}→45:{x[5]:+.1f}→收:{x[7]:+.1f})" for x in t10[:4]))
-        print(f"  峰值({peak_c[:5]})→09:45 重仓领砸Top6: " +
-              " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_dump[:6]))
-        print("  09:30→09:45 重仓领拉Top6: " +
-              " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_buy[:6]))
+        if spk:
+            print(f"  峰值({peak_c[:5]})→09:45 重仓领砸Top6: " +
+                  " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_dump[:6]))
+            print("  09:30→09:45 重仓领拉Top6: " +
+                  " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_buy[:6]))
 
         # --- STEP 4: TRUE HIGH-BOARD, YEST BROKEN BOARDS, YEST HOT PLATES & 4 COHORTS ---
         print("\n[STEP 4] 真实连板高标、昨日炸板大票、昨日热板接力与四大族群演化")
@@ -411,8 +435,8 @@ def main():
             # 4d. Yesterday's Redis hot_plates Top 5 (if cached) vs today's hot_plates change
             try:
                 r_hp = redis.Redis(host="127.0.0.1", port=6379, db=0, decode_responses=True, socket_timeout=2)
-                prev_hp_ks = sorted(r_hp.keys(f"core:cache:data:hot_plates:{prev_d}:sha256-*"))
-                cur_hp_ks = sorted(r_hp.keys(f"core:cache:data:hot_plates:{d}:sha256-*"))
+                prev_hp_ks = sorted(r_hp.scan_iter(match=f"core:cache:data:hot_plates:{prev_d}:sha256-*", count=500))
+                cur_hp_ks = sorted(r_hp.scan_iter(match=f"core:cache:data:hot_plates:{d}:sha256-*", count=500))
                 if prev_hp_ks and cur_hp_ks:
                     prev_rows = json.loads(r_hp.get(prev_hp_ks[-1])).get("rows", [])[:5]
                     cur_rows = {x.get("name"): x for x in json.loads(r_hp.get(cur_hp_ks[-1])).get("rows", [])}

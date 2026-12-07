@@ -86,7 +86,7 @@ description: >-
    - `/home/exedev/repos/engine_core-live` 已退出生产调度（仅作干净只读镜像留存，无任何 `guardiand` handler 指向）。
 2. **双守护进程**：
    - **`tickd.service`**（C++ 行情核心）：当前软链 `/home/exedev/services/tickd/current/content/bin/tickd`，消费实时行情写 Redis + TD `stock_tick_v2`（**`09:45:59` 自动截停写库**）与 `auction_snapshot_v2`。
-   - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`（当前 `config_version=66`），由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
+   - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`（当前 `config_version=68`），由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
 3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`，`C1701–C1706` 已完成白名单解耦与全配置化）：
    - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；代码默认仅启用此 3 柱，且存在 `strategies.json` 时启用**严格白名单制**（未显式开启一律关闭，零僵尸复活）；
    - **统一单账户实盘组合**：`unified_ab50_dtcool0`（通过 `pillars` 与 `params` 插件化编排任意已注册早盘/盘中子柱，运行时按 `pillars ∩ enabled` 动态适配）；
