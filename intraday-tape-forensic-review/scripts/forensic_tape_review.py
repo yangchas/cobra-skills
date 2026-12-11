@@ -1,5 +1,5 @@
-#!/home/exedev/services/engine-next/shared/venv/bin/python
-"""Read-only multi-factor, multi-timepoint intraday forensic tape review tool for Cobra.
+#!/usr/bin/env python3
+"""Read-only multi-factor, multi-timepoint intraday forensic tape review tool.
 
 Covers:
   1. 09:20 -> 09:24 -> 09:25 auction evolution (withdrawal rate, rush count, seal/nuke amounts, high-board last-60s tricks)
@@ -16,8 +16,10 @@ import os
 import sys
 from collections import Counter, defaultdict
 
-os.environ.setdefault("TD_CONFIG", "/home/exedev/validation/operator-runs/taos-cfg")
-sys.path.insert(0, "/home/exedev/repos/engine_core/src")
+os.environ.setdefault("TD_CONFIG", os.environ.get("TD_CONFIG", "/home/exedev/validation/operator-runs/taos-cfg"))
+_engine_src = os.environ.get("ENGINE_CORE_SRC", "/home/exedev/repos/engine_core/src")
+if _engine_src not in sys.path and os.path.exists(_engine_src):
+    sys.path.insert(0, _engine_src)
 
 import redis
 from engine_core.data_pipeline.td_sink import connect_td

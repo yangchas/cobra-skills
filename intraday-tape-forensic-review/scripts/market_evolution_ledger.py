@@ -1,5 +1,5 @@
-#!/home/exedev/services/engine-next/shared/venv/bin/python
-"""Incremental, PIT-clean multi-timepoint & cross-day A-share market evolution ledger for Cobra.
+#!/usr/bin/env python3
+"""Incremental, PIT-clean multi-timepoint & cross-day A-share market evolution ledger.
 
 Purpose:
   1. Permanently archive each trading day's multi-timepoint factor trajectory before TDengine's
@@ -42,8 +42,10 @@ from collections import Counter, defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
-os.environ.setdefault("TD_CONFIG", "/home/exedev/validation/operator-runs/taos-cfg")
-sys.path.insert(0, "/home/exedev/repos/engine_core/src")
+os.environ.setdefault("TD_CONFIG", os.environ.get("TD_CONFIG", "/home/exedev/validation/operator-runs/taos-cfg"))
+_engine_src = os.environ.get("ENGINE_CORE_SRC", "/home/exedev/repos/engine_core/src")
+if _engine_src not in sys.path and Path(_engine_src).exists():
+    sys.path.insert(0, _engine_src)
 
 import numpy as np
 import redis
@@ -53,9 +55,7 @@ from engine_core.strategy_engine import adapters
 
 SCHEMA_VERSION = 1
 TD_CFG = os.environ["TD_CONFIG"]
-DEFAULT_LEDGER = Path(
-    "/home/exedev/repos/.agents/skills/intraday-tape-forensic-review/data/market_evolution_ledger.jsonl"
-)
+DEFAULT_LEDGER = Path(__file__).resolve().parent.parent / "data" / "market_evolution_ledger.jsonl"
 TICK_CUTS = [
     "09:30:10",
     "09:31:00",
@@ -209,9 +209,9 @@ def extract_hot_plate_timeline(conn, day: str):
         except Exception:
             pass
 
-    # Tier 3: Disk fallback (/home/exedev/core-data/hot_plates/trade_date=YYYY-MM-DD)
+    # Tier 3: Disk fallback ($CORE_DATA_ROOT/hot_plates/trade_date=YYYY-MM-DD)
     if not frames:
-        disk_dir = Path("/home/exedev/core-data/hot_plates") / f"trade_date={day}"
+        disk_dir = Path(os.environ.get("CORE_DATA_ROOT", "/home/exedev/core-data")) / "hot_plates" / f"trade_date={day}"
         if disk_dir.exists():
             for p in sorted(disk_dir.glob("**/rows.jsonl.gz")):
                 try:

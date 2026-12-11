@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "categories": {
+    "quant-research": {
+      "title": "A-Share Quant Research & Forensics (Portable)",
+      "portable": true,
+      "skills": [
+        "pit-lookahead-audit",
+        "strategy-backtest-mining",
+        "opening-auction-factor-mining",
+        "strategy-discovery-sop",
+        "intraday-tape-forensic-review"
+      ]
+    },
+    "design-ui": {
+      "title": "UI/UX & Frontend Design (Portable)",
+      "portable": true,
+      "skills": [
+        "frontend-design",
+        "ui-ux-pro-max"
+      ]
+    },
+    "cobra-ops": {
+      "title": "Cobra System Operations & Scheduling (System-Bound)",
+      "portable": false,
+      "skills": [
+        "cobra-system-playbook",
+        "cobra-data-scheduler-atlas",
+        "production-lifecycle-sop"
+      ]
+    }
+  }
+}

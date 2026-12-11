@@ -1,7 +1,7 @@
-#!/home/exedev/services/engine-next/shared/venv/bin/python
+#!/usr/bin/env python3
 """Low-token walk-forward sentiment deduction, expectation-gap verification, and next-day forecast tool.
 
-Strictly adheres to Cobra PIT rules:
+Strictly adheres to PIT rules:
   - Forecast for T+1 uses ONLY data <= T (never peeks at T+1).
   - 09:45 expectation-gap (surprise) uses ONLY T's sealed forecast + T+1 <= 09:45:30 fields (never close).
   - Missing fields remain None (Missing != Zero).
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -24,10 +25,11 @@ from typing import Any
 RULE_VERSION = "v1.0"
 CN_TZ = timezone(timedelta(hours=8))
 SKILL_DIR = Path(__file__).resolve().parent.parent
-EVOLUTION_LEDGER = SKILL_DIR / "data" / "market_evolution_ledger.jsonl"
-PROD_EVOLUTION = Path("/home/exedev/core-data/shadow_strategies/market_evolution_history.jsonl")
-EXTREME_CSV_42D = Path("/home/exedev/fw/evidence/C1809/extreme_factors_42d.csv")
-DEDUCTION_LEDGER = SKILL_DIR / "data" / "sentiment_deduction_ledger.jsonl"
+CORE_DATA_ROOT = Path(os.environ.get("CORE_DATA_ROOT", "/home/exedev/core-data"))
+EVOLUTION_LEDGER = Path(os.environ.get("EVOLUTION_LEDGER", str(SKILL_DIR / "data" / "market_evolution_ledger.jsonl")))
+PROD_EVOLUTION = Path(os.environ.get("PROD_EVOLUTION_PATH", str(CORE_DATA_ROOT / "shadow_strategies" / "market_evolution_history.jsonl")))
+EXTREME_CSV_42D = Path(os.environ["EXTREME_CSV_42D"]) if os.environ.get("EXTREME_CSV_42D") else None
+DEDUCTION_LEDGER = Path(os.environ.get("DEDUCTION_LEDGER", str(SKILL_DIR / "data" / "sentiment_deduction_ledger.jsonl")))
 
 
 def _f(val: Any) -> float | None:
@@ -104,7 +106,7 @@ def load_merged_history() -> list[dict[str, Any]]:
     _merge_jsonl(PROD_EVOLUTION)
 
     # Overlay archived 42-day extreme columns ONLY where not already present in production history
-    if EXTREME_CSV_42D.exists():
+    if EXTREME_CSV_42D and EXTREME_CSV_42D.is_file():
         for r in csv.DictReader(EXTREME_CSV_42D.open("r", encoding="utf-8")):
             d = str(r.get("date") or "")[:10]
             if not d:

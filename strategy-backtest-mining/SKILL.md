@@ -7,10 +7,10 @@ description: Standard operating procedure and reusable ledger templates for A-sh
 
 Use for discrete A-share opening/auction rules, filters and portfolio backtests. The research trio is:
 
-- [opening-auction-factor-mining](/home/exedev/repos/.agents/skills/opening-auction-factor-mining/SKILL.md): continuous factor IC, IR, deciles and five-pillar conditional beta.
+- [opening-auction-factor-mining](../opening-auction-factor-mining/SKILL.md): continuous factor IC, IR, deciles and five-pillar conditional beta.
 - **strategy-backtest-mining**: discrete rules, Top-K selection and actual account NAV/MDD.
-- [pit-lookahead-audit](/home/exedev/repos/.agents/skills/pit-lookahead-audit/SKILL.md): mandatory seven-point scorecard for both; read and apply it on every study.
-- [cobra-data-scheduler-atlas](/home/exedev/repos/.agents/skills/cobra-data-scheduler-atlas/SKILL.md): verified TDengine multi-factor horizon (**hard rule: complete multi-factor data starts `2026-10-09` on `stock_tick_v2` + `auction_snapshot_v2` and `2026-10-29` on multi-timepoint `hot_plates`; `< 2026-10-09` `kaipanla_fenbi2` is bare trade prints ONLY — never propose >40d multi-factor backtests or passive 80–100d waiting**), field units, and live `09:25` fallback rules.
+- [pit-lookahead-audit](../pit-lookahead-audit/SKILL.md): mandatory seven-point scorecard for both; read and apply it on every study.
+- [cobra-data-scheduler-atlas](../cobra-data-scheduler-atlas/SKILL.md) (optional, Cobra-specific data catalog): verified multi-factor horizon (**complete multi-factor data starts `2026-10-09` on `stock_tick_v2` + `auction_snapshot_v2` and `2026-10-29` on multi-timepoint `hot_plates`; `< 2026-10-09` bare trade prints lack orderbook/auction snapshots**).
 
 Research sources are read-only. Do not write TDengine, Redis, production code or services without separate authorization. Freeze input versions, effective and availability times, historical universe, signal/entry/exit clocks, ranking, tie-breaking, fill convention, cost and missing policy; preserve dated evidence and hashes. Retrospective event time is not proof of historical availability or forward execution. Missing is not zero.
 

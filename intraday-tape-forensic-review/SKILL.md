@@ -38,48 +38,34 @@ description: >-
 1. **大势情绪推演与预期差一键核销脚本 `sentiment_deduction_review.py`**（零 TD 查询、`< 1 秒` 极省 token：自动完成 **Step 0 昨日推演核销与 `09:45` 预期差定性** + **Step 6 生成并封存明日 `T+1` 可验证剧本**，并支持 `--backtest` 全量严格 Walk-Forward 盲测回测）：
 
 ```bash
-# 收盘一键复盘核销昨日推演 + 生成并封存明日盲测剧本（极省 token，每次复盘先跑！）
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/sentiment_deduction_review.py \
-  --review 2026-12-08 --seal
+# 收盘一键复盘核销昨日推演 + 生成并封存明日盲测剧本（极省 token，零 TD 查询，可离线运行）
+python3 scripts/sentiment_deduction_review.py --review 2026-12-08 --seal
 
 # 盘中 09:45 一键对标昨晚封存剧本，1 秒判读正向超预期 / 符合剧本 / 负向不及预期
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/sentiment_deduction_review.py \
-  --intraday 2026-12-09
+python3 scripts/sentiment_deduction_review.py --intraday 2026-12-09
 
-# 全历史严格 Walk-Forward 盲测回测（零前视，查 4 态剧本 & 预期差收益与失误归因）
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/sentiment_deduction_review.py \
-  --backtest --recent 14
+# 全历史严格 Walk-Forward 盲测回测（零前视，零外部依赖，查 4 态剧本 & 预期差收益与失误归因）
+python3 scripts/sentiment_deduction_review.py --backtest --recent 14
 ```
 
 2. **跨日多时点情绪演化增量记忆脚本 `market_evolution_ledger.py`**（增量归档每日 `09:20→09:45` L1 盘口 + `09:28→11:25→13:30→15:00` 板块资金流 + 完结恶化度与骗炮闷杀标记，永久免疫 TDengine 60 自然日滚动删表；已归档历史 0 查询，每日增量 `< 3 秒`）：
 
 ```bash
-# 增量同步最新交易日（或刷盘中实时状态）并打印最近 7 日“恶化→骗炮→摆烂出清”演化矩阵
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/market_evolution_ledger.py \
-  --sync --recent 7
+# 增量同步最新交易日（需设置 TD_CONFIG / ENGINE_CORE_SRC 或使用默认环境）并打印最近 7 日演化矩阵
+python3 scripts/market_evolution_ledger.py --sync --recent 7
 ```
 
 3. **单日/多日逐分钟个股与高标取证脚本 `forensic_tape_review.py`**（零写库、零 BaoStock）：
 
 ```bash
 # 复盘单日（盘中/盘后均可，盘中自动回退 Redis q2:*）
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/forensic_tape_review.py \
-  --days 2026-12-07
+python3 scripts/forensic_tape_review.py --days 2026-12-07
 
 # 复盘连续多日（看跨日资金与情绪演化链）
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/forensic_tape_review.py \
-  --days 2026-11-30,2026-12-01,2026-12-02,2026-12-03,2026-12-04,2026-12-07
+python3 scripts/forensic_tape_review.py --days 2026-11-30,2026-12-01,2026-12-02,2026-12-03,2026-12-04,2026-12-07
 
 # 快速复盘最近 5 个交易日
-/home/exedev/services/engine-next/shared/venv/bin/python \
-  /home/exedev/repos/.agents/skills/intraday-tape-forensic-review/scripts/forensic_tape_review.py \
-  --recent 5
+python3 scripts/forensic_tape_review.py --recent 5
 ```
 
 ---
