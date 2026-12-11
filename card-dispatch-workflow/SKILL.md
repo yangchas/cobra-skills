@@ -109,12 +109,17 @@ OPEN: <未决风险、阻塞原因或需主代理决策项>
 # 1. 派前校验
 python3 scripts/preflight_check.py cards/C1001.md
 
-# 2. 任务结束后执行回调（读取 CARD_FW_DIR，默认 ./fw）
-python3 scripts/card_callback.py C1001
+# 2. 一键全自动执行（dispatch.sh -> postcard.py -> card_callback.py）
+CARD_FW_DIR=./fw CARD_REPO_DIR=. CARD_EXECUTOR=codex bash scripts/runcard.sh C1001
 
-# 3. 主代理完成合入与归档确认
+# 3. 或者手动分步：派发 -> 机械范围核查 -> 回调汇总 -> 确认归档
+bash scripts/dispatch.sh cards/C1001.md
+python3 scripts/postcard.py C1001
+python3 scripts/card_callback.py C1001
 python3 scripts/card_callback.py --ack C1001
 ```
+
+> 随包附带通用角色提示词模板 [`templates/roles/`](./templates/roles/COMMON.md)（`COMMON.md` / `builder.md` / `runner.md` / `scout.md` / `auditor.md` / `scribe.md`），可直接复制到新项目的 `fw/roles/` 使用。
 
 ---
 
