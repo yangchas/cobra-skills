@@ -47,8 +47,22 @@ description: >-
   - 严禁在 `/home/exedev/core-data/` 额外自建磁盘缓存目录。
 - **统一单仓运行（`C1708` 已合并归口）**：
   - 全量策略任务、`tickd` 源码以及 `auction_seal_facts` / `auction_report_0926` / `open_report_0935/0945` / `close_recap` / `night_recap` 全部统一运行于干净的 `/home/exedev/repos/engine_core`（`main` 分支）；所有开发改动必须在 `/home/exedev/repos/.worktrees/Cxxxx` 完成验收后再合入 `main`。
+- **多因子数据时间窗死边界（`<= ~40` 个交易日铁律）**：
+  - **远于 ~40 个交易日（`2026-10-09` 以前）根本没有完整多因子数据！** `stock_tick_v2` 五档盘口与 `auction_snapshot_v2` 竞价三切片（`09:20/09:24/09:25` 封撤单）始于 **`2026-10-09`**；连续多时间点 `hot_plates` 实时板块排名与主力净流入始于 **`2026-10-29`**（磁盘 `10-29~11-13` + TD `cold_hot_plates_archive` `11-13~至今` + Redis 当日）；PIT `plate_members` 版本快照始于 **`2026-11-01`**。更早的 `kaipanla_fenbi2`（`2026-01-05 ~ 2026-09-29`）只有裸逐笔成交价量，严禁提议在 `>40` 天窗口上做多因子或盘口演化回测，也严禁让老板消极等待 80~100 天。
 - **关键实盘时序红线**：
   - `09:25:06`：`tickd` 先写 Redis `core:auction:full:0925`（~15ms），再写 TD `auction_snapshot_v2`（~09:25:12 落完）；
   - `09:26:00`：`c6_preopen_signal` 独立发竞价策略邮件（~3.9s 落箱），发信后尾置预热当天 `09:00` 新版 `plate_members` 到 Redis；
   - `09:45:59`：`tickd` 自动截停写 `market_data1.stock_tick_v2`；
   - `09:48:30`：`shadow_strategy_0946` 启动（避开 `tickd` `09:45:59` 写库与 `09:45:05~09:48:18` `intraday_45` 切片争抢），命中 Redis `plate_members` 缓存约 `6.8~14s` 完成。
+
+---
+
+## KPL 直连切换与邮件首屏规范（2026-12-11 `C1934–C1943` 固化）
+
+- **KPL 数据源特性（`kpl-feeder.service`，替代 RabbitMQ）**：
+  - KPL 仅推送约 `138` 只动态焦点/涨跌停/持仓股的 L1 五档盘口；非涨跌停、非停牌且有成交的普通活跃股由 `adapters._fill_missing_orderbook`（`C1935`）用即时 `px_milli` 安全兜底撮合（涨跌停与停牌继续严格拦截）。
+  - `kpl_feeder_daemon.py`（`C1936`）启动及每 60s 自动把开启策略的隔夜持仓加入 `urgent_pk_codes` 订阅五档，并在 `hm_s >= 92500` 时将 `slot.main_net` 写入 `DataRecord.large_net`（`TD` `large_net_yuan`）。
+  - `0920/0924/0925` 竞价三切片在 KPL 下 `amount_yuan` 与封单完整，`auction_net_yuan` / `main_net_yuan` 竞价阶段为 `0`（开盘后渐进到达，`C1934` 已兼容）。
+  - `guardian-native/config.json` 全天 `kaipan_hot_*` 事件超时统一为 `25s`（`C1934 / C1939`）。
+- **策略邮件首屏规范（`C1943`）**：
+  - `09:46` 盘中邮件首屏置顶 **`锋利路由实盘指令`**（`router_v2_0_sharp`），以高对比度红/绿/琥珀大字显眼展示 **`买入 · 仓位 xx.x%`**、**`卖出 · 落袋`** 与 **`格局持有 · 昨日封板不卖`**；`17:35` 盘后 EOD 标题与排序优先 `router_v2_0_sharp` 并展示总仓位占比。

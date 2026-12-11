@@ -17,10 +17,10 @@
 | `stock_tick_v2` | `2026-10-08 ~ 至今`（Window A） | `tickd` 实时消费 RabbitMQ/Q2 写入（约 3 秒 1 帧） | `px_milli/pc_milli/o/h/l/ap1..5/bp1..5`（**毫元 `÷1000`**）；`amt_yuan`（**元**）；`vol_units/av1..5/bv1..5`（**手 = 100 股**） | 1. **`09:45:59` 自动截停写库**以释放盘中写压；<br>2. 每天有 10%~15%（515~772 只）股票缺失 `09:25:00+` 尾 Tick，须用 `09:24:30~09:24:59` 撮合 Tick + `min(px*bv1, px*av1)*100//1000` 兜底（`TDReader.read_ticks` 已在 `C1697` 内置） |
 | `auction_snapshot_v2` | `2026-10-08 ~ 至今` | `tickd` 在 `09:20:03` / `09:24:10` / `09:25:06` 写全市场（~5,224 行，约 `09:25:12` 落完） | `px_milli`, `chg_bp`, `match_amt_yuan`, `rest_bid_amt_yuan`, `rest_ask_amt_yuan`, `limit_state`, `auction_tag` | **关键坑**：对缺失 `09:25:00+` 尾 Tick 的 ~533 只票，此表 `px_milli/chg_bp` 为 `NULL`（仅 `match_amt_yuan` 非零）且无 `ap1/av1/pc_milli`，**不可直接拿它替代 `stock_tick_v2` 给选股器** |
 
-### 2. `stock_tick_history_2026`（历史逐笔分笔归档库 — Window B）
-| SuperTable | 实测时间跨度 | 来源 | 用途与注意 |
+### 2. `stock_tick_history_2026`（历史裸逐笔分笔归档库 — 严禁误作多因子窗口！）
+| SuperTable | 实测时间跨度 | 来源 | 用途与硬边界警告 |
 | :--- | :--- | :--- | :--- |
-| `kaipanla_fenbi2` | `2026-01-05 ~ 2026-09-29` | 历史开盘啦分笔归档 | 双窗口回测的 **Window B**；`TDReader.read_ticks` 在 `stock_tick_v2` 无数据时自动回退查此表（保持 `fenbi_start = 09:25:00`） |
+| `kaipanla_fenbi2` | `2026-01-05 ~ 2026-09-29` | 历史开盘啦分笔归档 | **仅含裸逐笔成交 `(ts, px_milli, vol_lots, row_amt_yuan)`**；**无** L1 五档挂单、**无** `09:20/09:24` 竞价封撤单切片、**无**多时间点 `hot_plates` 板块资金流、**无** PIT `plate_members` 快照（**严禁提议用此表做多因子或市场演化回测！**） |
 | `original_stock_tick_v2` | 历史原始备份 | 归档备份 | 一般研究不直接查，优先用 `market_data1.stock_tick_v2` |
 
 ### 3. `core_data`（日线、因子、涨停梯队与参考快照总账）
@@ -32,7 +32,8 @@
 | `price_volume_indicators_v1` | `2026-05-12 ~ 至今` | `17:40` `price_volume_postclose` | `ma20` 等量价指标 |
 | `adjust_factor_v1` | `2026-11-08 ~ 至今` | `17:40` `adjust_factor_postclose` | 复权因子 |
 | `limit_up_detail_v1` / `ladder_daily_v1` | `2026-09-24 ~ 至今` | 盘后归档 | 连板明细、涨停原因板块、梯队归档 |
-| `reference_snapshot_versions` + `*_latest` | 滚动多版本 `ACTIVE` | 通过 `ReferenceSnapshotStore` 强校验（行数 + SHA-256）写入 | 下表详述 4 个核心参考数据集 |
+| `cold_hot_plates_archive` | `2026-11-13 ~ 至今`（配合磁盘 `/home/exedev/core-data/hot_plates` 连续多时点始于 **`2026-10-29`**） | 盘后归档当日 Redis `hot_plates` 多时点快照 | 开盘啦多时间点实时板块排名、强度、`raw_fields[6]` 主力净额、`raw_fields[12]` 5分钟边际净额 |
+| `reference_snapshot_versions` + `*_latest` | 滚动多版本 `ACTIVE`（`plate_members` PIT 版本始于 **`2026-11-01`**） | 通过 `ReferenceSnapshotStore` 强校验（行数 + SHA-256）写入 | 下表详述 4 个核心参考数据集 |
 
 #### `core_data` 参考快照（`ReferenceSnapshotStore`）实测刷新节奏
 | Dataset | 当前行数 | 来源 | 实测刷新节奏 | 消费与缓存注意 |

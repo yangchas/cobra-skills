@@ -279,9 +279,30 @@ def main():
                     om = float(r_q.get("o_milli") or 0) / 1000.0
                     if om > 0:
                         k_by_day[d][s_q]["op"] = om
-        top50 = set(sorted(s45_ref.keys(), key=lambda s: -float(s45_ref[s].get("amt_yuan") or 0))[:50])
+        # Seasoned pool for Top50 & heavy-turnover rankings: exclude <5 prior daily bars & N/C newly listed stocks
+        idx_cur = kdates.index(d)
+        prior_kdates = kdates[:idx_cur]
+        min_prior_bars = min(5, len(prior_kdates))
+        prior_bar_cnt = Counter()
+        for pd_prev in prior_kdates[-15:]:
+            for sym_p in k_by_day[pd_prev]:
+                prior_bar_cnt[sym_p] += 1
 
-        print("\n[STEP 2] 开盘15分钟逐分钟宽度、量能斜率与 Top50 抽血背离")
+        def is_seasoned(sym_c):
+            nm_u = str(names.get(sym_c, "")).strip().upper()
+            if "ST" in nm_u or "退" in nm_u or nm_u.startswith(("N", "C")):
+                return False
+            return prior_bar_cnt.get(sym_c, 0) >= min_prior_bars
+
+        raw_top50 = sorted(s45_ref.keys(), key=lambda s: -float(s45_ref[s].get("amt_yuan") or 0))[:50]
+        excluded_ipos = [s for s in raw_top50 if not is_seasoned(s) and not is_st(names, s)]
+        seasoned_by_amt = [s for s in sorted(s45_ref.keys(), key=lambda s: -float(s45_ref[s].get("amt_yuan") or 0)) if is_seasoned(s)]
+        top50 = set(seasoned_by_amt[:50])
+
+        print("\n[STEP 2] 开盘15分钟逐分钟宽度、量能斜率与 Top50 抽血背离 (已剔除<5日新股/ST)")
+        if excluded_ipos:
+            ipo_desc = ", ".join(f"{s} {names.get(s,'')}({pct_t(s45_ref[s]) or 0:+.1f}%)" for s in excluded_ipos)
+            print(f"  [新股去噪提示] 已从 Top50 权重与资金榜剔除未满5日新股: {ipo_desc}")
         prev_amt = 0.0
         med_by_c = {}
         for c in CUTS:
@@ -337,6 +358,8 @@ def main():
             spk = snaps[peak_c]
 
         for s, r45 in s45.items():
+            if not is_seasoned(s):
+                continue
             if s not in s30 or s not in s35 or s not in spk:
                 continue
             p30, p35, ppk, p45 = pct_t(s30[s]), pct_t(s35[s]), pct_t(spk[s]), pct_t(r45)
@@ -374,6 +397,133 @@ def main():
                   " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_dump[:6]))
             print("  09:30→09:45 重仓领拉Top6: " +
                   " | ".join(f"{x[2]}({x[3]:+.1f}→{x[4]:+.1f}, 额{x[6]:.1f}亿, 收{x[7]:+.1f})" for x in rev_buy[:6]))
+
+        # --- STEP 3b: SYMMETRIC REAL-TIME LEAD-LAG AUDIT (ZERO LOOKAHEAD, NO FULL-DAY AMT) ---
+        trough_cands = [c for c in ["09:31:00", "09:33:00", "09:35:00", "09:38:00", "09:40:00"] if c in med_by_c]
+        if trough_cands and s30 and s35 and s45:
+            trough_c = min(trough_cands, key=lambda c: med_by_c[c])
+            strough = snaps[trough_c]
+            med45 = med_by_c.get("09:45:30", med_by_c.get("09:45:00", 0.0))
+            med_tr = med_by_c[trough_c]
+            is_v_day = (med45 - med_tr >= 0.40) and (trough_c >= "09:35:00")
+            dump_end_c = trough_c if is_v_day else "09:45:00"
+            s_dump_end = snaps[dump_end_c] or s45
+
+            # Strictly real-time (PIT) top-50 turnover pools at trough / dump_end / 09:45 (never full-day amt)
+            rt_trough_top50 = [
+                s for s in sorted(strough.keys(), key=lambda x: -float(strough[x].get("amt_yuan") or 0))
+                if is_seasoned(s)
+            ][:50]
+            rt_dump_top50 = [
+                s for s in sorted(s_dump_end.keys(), key=lambda x: -float(s_dump_end[x].get("amt_yuan") or 0))
+                if is_seasoned(s)
+            ][:50]
+            rt_45_top50 = seasoned_by_amt[:50]
+            # Include yesterday's top5 broken boards in the dump watch pool for cross-day nuke tracking
+            ybrk_watch = sorted(
+                [(k_by_day[prev_d].get(s, {}).get("amt", 0.0), s) for s in (brk_flag[prev_d] if prev_d else ())],
+                reverse=True,
+            )[:5] if prev_d else []
+            rt_pool = sorted(set(rt_trough_top50) | set(rt_dump_top50) | set(rt_45_top50) | {s for _, s in ybrk_watch})
+
+            if rt_pool:
+                in_clause = ",".join(f"'{s}'" for s in rt_pool)
+                cur.execute(
+                    f"SELECT symbol, ts, px_milli, pc_milli, amt_yuan "
+                    f"FROM market_data1.stock_tick_v2 "
+                    f"WHERE ts >= '{d} 09:30:00' AND ts <= '{d} 09:45:59' AND symbol IN ({in_clause})"
+                )
+                sec_by_s = defaultdict(list)
+                for sym_r, ts_r, px_r, pc_r, amt_r in cur.fetchall():
+                    if px_r and pc_r:
+                        sec_by_s[str(sym_r).zfill(6)].append(
+                            (str(ts_r)[11:19], (float(px_r) - float(pc_r)) / float(pc_r) * 100.0, float(amt_r or 0) / 1e8)
+                        )
+                for sym_k in sec_by_s:
+                    sec_by_s[sym_k].sort()
+
+                def _is_defensive_seesaw(nm_s):
+                    return any(k in nm_s for k in ("银行", "电力", "石油", "石化", "神华", "移动", "电信", "联通", "保险", "人寿", "平安", "水电", "高速", "公路", "港口", "铁路"))
+
+                def _sec_at(arr_s, cut_s):
+                    pv, av = None, 0.0
+                    for t0, p0, a0 in arr_s:
+                        if t0 <= cut_s:
+                            pv, av = p0, a0
+                        else:
+                            break
+                    return pv, av
+
+                # [正] 谷底逆势主动进攻大票先锋 (严格取 trough_c 当下实时成交Top50 + 去防御跷跷板)
+                pioneers = []
+                for s in rt_trough_top50:
+                    nm = names.get(s, "")
+                    if _is_defensive_seesaw(nm):
+                        continue
+                    arr_s = sec_by_s.get(s)
+                    if not arr_s:
+                        continue
+                    p_tr, a_tr = _sec_at(arr_s, trough_c)
+                    p_45, a_45 = _sec_at(arr_s, "09:45:00")
+                    if p_tr is None or p_45 is None:
+                        continue
+                    # Must be genuinely leading green at trough AND not collapsing once market recovers
+                    if p_tr >= 0.8 and (p_45 >= p_tr - 0.5 or p_45 >= 2.0) and a_tr >= 1.5:
+                        red_ok = "-"
+                        for idx_t, (t0, p0, _) in enumerate(arr_s):
+                            if p0 > 0.05 and all(p2 > -0.25 for _, p2, _ in arr_s[idx_t:]):
+                                red_ok = t0
+                                break
+                        p2_ts = next((t0 for t0, p0, _ in arr_s if p0 >= 2.0), "-")
+                        pc_cls = k_by_day[d].get(s, {}).get("pct", 0.0)
+                        pioneers.append((p_tr * a_tr, s, nm, red_ok, p2_ts, p_tr, a_tr, p_45, a_45, pc_cls))
+                pioneers.sort(reverse=True)
+
+                # [反-A] 盘中主动反手砸盘冲量 (自动锚定 V型日 09:30→谷底 或 回落日 峰顶→09:45)
+                # [反-B] 大票秒级最早砸穿 -5% 核按钮第一枪
+                act_dumps, early_nukes = [], []
+                dump_watch_set = set(rt_dump_top50) | set(rt_45_top50) | {s for _, s in ybrk_watch}
+                for s in dump_watch_set:
+                    arr_s = sec_by_s.get(s)
+                    if not arr_s:
+                        continue
+                    p30_s, a30_s = _sec_at(arr_s, "09:30:10")
+                    p_pk_s, _ = _sec_at(arr_s, peak_c)
+                    p_ed_s, a_ed_s = _sec_at(arr_s, dump_end_c)
+                    p45_s, a45_s = _sec_at(arr_s, "09:45:00")
+                    if None in (p30_s, p_ed_s, p45_s):
+                        continue
+                    # Max price before dump_end_c in tick stream captures intraday high-to-dump (e.g. 东华软件 +10.1%→+4.2%)
+                    win_ticks = [(t0, p0) for t0, p0, _ in arr_s if t0 <= dump_end_c]
+                    max_p_win = max(p0 for _, p0 in win_ticks) if win_ticks else max(p30_s, p_pk_s or p30_s)
+                    max_t_win = next((t0 for t0, p0 in win_ticks if p0 == max_p_win), "09:30:10")
+                    active_drop = p_ed_s - max_p_win
+                    m5_ts = next((t0 for t0, p0, _ in arr_s if p0 <= -5.0), "-")
+                    pc_cls = k_by_day[d].get(s, {}).get("pct", 0.0)
+                    nm = names.get(s, "")
+                    if active_drop <= -2.0 and a_ed_s >= 3.0:
+                        act_dumps.append((abs(active_drop) * a_ed_s, s, nm, max_p_win, max_t_win[:5], p_ed_s, active_drop, a_ed_s, p45_s, pc_cls))
+                    if m5_ts != "-" and a45_s >= 4.0:
+                        early_nukes.append((m5_ts, -a45_s, s, nm, p30_s, p_ed_s, p45_s, a45_s, pc_cls))
+                act_dumps.sort(reverse=True)
+                early_nukes.sort()
+
+                print(f"  [3a-正] 谷底({trough_c[:5]} Med={med_tr:+.2f}%) 实时Top50 逆势主动进攻大票先锋 (去防御跷跷板):")
+                if pioneers:
+                    for _, s, nm, rok, p2t, ptr, atr, p45v, a45v, cls_p in pioneers[:6]:
+                        print(f"    {s} {nm:6s} | 稳红:{rok} 破+2%:{p2t} | {trough_c[:5]}:{ptr:+5.1f}%({atr:4.1f}亿) → 45:{p45v:+5.1f}%({a45v:4.1f}亿) | 收:{cls_p:+5.1f}%")
+                else:
+                    print("    (谷底实时Top50中无满足主动进攻条件的非防御大票)")
+
+                win_lbl = f"09:30→谷底{dump_end_c[:5]}(V型防洗白)" if is_v_day else f"高点→09:45(单边回落)"
+                print(f"  [3b-反] 实时大票主动反手砸盘元凶Top6 [{win_lbl}]:")
+                for _, s, nm, mxp, mxt, ped, adrp, aed, p45v, cls_p in act_dumps[:6]:
+                    print(f"    {s} {nm:6s} | 高点({mxt}):{mxp:+5.1f}% → {dump_end_c[:5]}:{ped:+5.1f}% (主动回撤{adrp:+5.1f}pp, 额{aed:4.1f}亿) | 45:{p45v:+5.1f}% 收:{cls_p:+5.1f}%")
+
+                if early_nukes:
+                    print("  [3c-反] 实时大票秒级最早砸穿-5% 核按钮第一枪Top6 (45额≥4亿):")
+                    for m5t, _, s, nm, p30v, ped, p45v, a45v, cls_p in early_nukes[:6]:
+                        print(f"    {s} {nm:6s} | 破-5%:{m5t} | 30:{p30v:+5.1f}%→{dump_end_c[:5]}:{ped:+5.1f}%→45:{p45v:+5.1f}% (额{a45v:4.1f}亿) | 收:{cls_p:+5.1f}%")
 
         # --- STEP 4: TRUE HIGH-BOARD, YEST BROKEN BOARDS, YEST HOT PLATES & 4 COHORTS ---
         print("\n[STEP 4] 真实连板高标、昨日炸板大票、昨日热板接力与四大族群演化")

@@ -36,7 +36,7 @@
 
 ---
 
-## 三、Agent 十大经典翻车点（严禁再犯）
+## 三、Agent 十一大经典翻车点（严禁再犯）
 
 1. **未读单测契约就改代码**：如给策略邮件加 `<table>` 直接撞碎 `assert '<table' not in body`，或在 `symbol` 与 `name` 之间插 HTML 标签撞碎 `assert '002771 真视通' in body`。
 2. **只改 `engine_core` 忘了 `engine_core-live`**：导致竞价报告/封单事实改动线上完全没生效。
@@ -48,3 +48,4 @@
 8. **`guardiand validate` 写错参数**：真实二进制路径为 `/home/exedev/core-data/guardian-native/guardiand`，且 `validate` 接收位置参数 `guardiand validate <config.json>`（不是 `--config`）。
 9. **策略退役只改 `strategies.json`**：漏掉 `adapters.py` 的冗余 TD 查询、`mailer.py` 的底部过时文案、`cli.py` 停发硬保护、以及 `guardian-native/config.json` 的遗留 `depends_on` 依赖。
 10. **一张卡塞太多目标**：同时做多族回测 + 5000 次 Bootstrap + 高原 + LOO 极易超时 `PARTIAL`，应拆成 2 张目标单一的瘦卡。
+11. **忘记“远于 ~40 天根本没有多因子数据”，瞎提 120~143 天回测或让老板躺平等 80~100 天（红线死罪！）**：`2026-10-09` 以前既无 `auction_snapshot_v2` 竞价三切片封撤单，也无 `stock_tick_v2` 五档盘口，更无 `2026-10-29+` 的多时间点 `hot_plates` 板块主力流向与 `2026-11-01+` 的 PIT `plate_members` 快照（`kaipanla_fenbi2` 只有裸逐笔成交）。凡做多因子策略与盘面演化量化，**只能在 `2026-10-09+` 真实全因子窗口内用低自由度机制 + `H1/H2` + `Ex-Best-1D` + 高原 + Bootstrap 验证并配合每日落盘持续生长**，绝不准提 >40 天伪多因子回测或消极等待！

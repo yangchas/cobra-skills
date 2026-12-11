@@ -28,7 +28,7 @@ Use this 7-point audit checklist to inspect every backtest, factor study, or str
   - Signal timestamp MUST be strictly earlier than execution timestamp (`t_feature < t_fill`):
     - `T-1 15:00` signal → freeze universe & selection BEFORE inspecting `T open`; execute at `T open` (dropping only unbuyable limit-ups at execution).
     - `09:25:00` auction signal → earliest valid fill is `09:30:05 ask1` (never `09:25` open!).
-    - `09:35:00` signal → fill at `09:35:05 ask1`; `09:45:00` signal → fill at `09:45:30 ask1`.
+    - `09:35:00` signal → fill at `09:35:05 ask1`; `09:45:00` stock + `<=09:45:40` plate signal → sell overnight positions strictly in an earlier sub-window (`09:44:00~09:45:05`, `ts_sell <= 09:45:05`) and fill new buys strictly in a later sub-window (`09:45:43~09:45:59`, `ts_buy >= 09:45:43`), asserting event-sorted `INTRADAY CASH NEGATIVE EVENTS == 0` (sharing the same `09:45:43..59` window for both sell and buy causes millisecond buy-before-sell inversions, `C1756→C1757`).
 
 ### 3. Overlapping-Capital Compounding Illusion (`T+1` Holding Lock-Up)
 - **Failure Mode**: Compounding 100% of capital every single day on a `T open → T+1 15:00 close` return series. Under A-share `T+1` rules, `T open → T+1 close` locks capital for **2 full sessions**, so a single account cannot reinvest 100% on `T+1 open`!
@@ -44,10 +44,11 @@ Use this 7-point audit checklist to inspect every backtest, factor study, or str
   - Report exact quote coverage (`valid / total`). Never silently zero-fill missing exits.
   - Deduct explicit round-trip friction (at least `20 bps`: `10 bps` per side).
 
-### 5. Universe Completeness & Survivorship Bias
-- **Failure Mode**: Computing market-wide regime indicators (index, MA20 breadth, limit-down count) on a biased subset (e.g., only stocks that previously hit limit-up) instead of all tradable stocks, or omitting delisted/ST stocks.
+### 5. Universe Completeness, Unseasoned IPO Pollution & Survivorship Bias
+- **Failure Mode**: Computing market-wide regime indicators (index, MA20 breadth, limit-down count, `div45 = top50_45 - med45`) on a biased subset, letting first-5-day unlimited-band IPOs (`N/C` stocks, `+200%~+400%`) pollute Top-N cross-sectional means (`5/7` raw `div45>=3.5` triggers in 42d were single-IPO artifacts, `C1764`), or joining an auxiliary table that silently lacks an entire board (e.g., `STAR 688 = 0%` non-null in `C1717`, causing backtest-vs-live stock pool drift in `C1762`).
 - **Required Verification**:
-  - Report exact daily stock count denominator (`min ~ max` stocks/day) for all market-wide indicators.
+  - Report exact daily stock count denominator (`min ~ max` stocks/day) and **per-board (`MB / CYB / STAR / BJ`) non-null coverage** for every joined feature.
+  - Exclude unseasoned stocks (`< 5` prior daily bars in trailing 90d or `N/C` prefix) from cross-sectional means, theme capacity reservoirs, and candidate pools, and audit every triggered market brake day-by-day.
   - Verify whether delisted/suspended stocks are present in the bar source; explicitly flag if the database only retains currently active symbols.
 
 ### 6. In-Sample Normalization & Multiple-Testing Leakage
@@ -60,7 +61,7 @@ Use this 7-point audit checklist to inspect every backtest, factor study, or str
 - **Failure Mode**: Assuming that sorting a retrospective API archive (e.g., Kaipan `his_bans`/`his_zha`) or mutable database (`daily_kline_v1`) by `trade_date` proves historical publication time or zero post-hoc revisions.
 - **Required Verification**:
   - Explicitly distinguish **Event-Time Ordered Retrospective Backtest** (no known code-level lookahead) from **Forward Shadow Live Evidence** (frozen real-time logs).
-  - Verify **Live-vs-Backtest Feed Parity**: e.g., post-hoc `kaipanla_fenbi2` includes every stock's `09:25` opening match whereas live `stock_tick_v2` drops 10%–15% of `09:25:00+` final ticks unless virtual-match fallback (`09:24:30–09:24:59`) is applied, and live `stock_static` refreshes weekly unless daily sync is wired.
+  - Verify **Live-vs-Backtest Feed & Replay Parity**: e.g., post-hoc `kaipanla_fenbi2` includes every stock's `09:25` opening match whereas live `stock_tick_v2` drops 10%–15% of `09:25:00+` final ticks unless virtual-match fallback (`09:24:30–09:24:59`) is applied; for post-09:30 intraday open returns use continuous tick `o_milli / pc_milli - 1` rather than `09:24` pre-match proxies (`p90` error `2.81%`). Before production merge, run `load_live_shadow_snapshot(..., extra_needs=...)` across `>=4` historical dates spanning disk/TD/Redis + trigger/brake days to assert **100% symbol-and-order parity** with the research ledger (`C1763`), followed by a **Day-1 live post-run forensic audit** (`C1764`).
   - Never promote a strategy to real money solely on retrospective backtests without forward shadow verification.
 
 ---

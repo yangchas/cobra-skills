@@ -55,7 +55,7 @@ description: >-
 - **必须派卡**（`/home/exedev/fw/cards/Cxxxx.md` + `/home/exedev/fw/bin/dispatch`）：
   - 生产源码新增/修改/退役（必须在 `/home/exedev/repos/.worktrees/Cxxxx` 独立分支，`COMMIT: yes`）；
   - 生产配置修改（`guardian-native/config.json`、`strategies.json` 等，必须先备份 `.bak` 并输出 `diff`）；
-  - 跨多日（如 100+ 交易日）历史回测、因子挖掘、Bootstrap/高原压测（写清 Python 路径 `/home/exedev/services/engine-next/shared/venv/bin/python`、`taos-cfg`、只读权限与统计口径）。
+  - 跨多日历史回测、因子挖掘、Bootstrap/高原压测（写清 Python 路径 `/home/exedev/services/engine-next/shared/venv/bin/python`、`taos-cfg`、只读权限与统计口径；**牢记多因子全量窗口仅始于 `2026-10-09` 约 ~40+ 交易日，严禁幻觉 >40 天多因子回测**）。
 - **主代理直接执行**：
   - 只读排查、实盘日志/账本/TD/Redis 核验、派卡前调研、派卡后审 diff 与真实数据复算、`git merge --no-ff`、清理 worktree、`tickd` 编译发版与 `guardiand` 校验平滑重启。
 - **失败熔断铁律**：
@@ -70,12 +70,23 @@ description: >-
 | :--- | :--- | :--- |
 | 查数据表、三方源、刷新频率、`guardiand` 调度、双邮件链路 | [cobra-data-scheduler-atlas](../cobra-data-scheduler-atlas/SKILL.md) | 查清 TDengine / Redis / 调度 / 邮件真相源，**禁止凭记忆猜表名和触发点** |
 | 复盘今日/近期盘面、多时间点演化、查谁先砸盘/资金动向、情绪与心理推演 | [intraday-tape-forensic-review](../intraday-tape-forensic-review/SKILL.md) | **严禁只看日 K 偷懒**；必须用内置脚本实跑 `09:20→09:25` 竞价变脸 + `09:30→09:45` 逐分钟大成交资金 + 连板/昨日炸板/昨日热板演化 |
-| 从交易直觉挖掘新策略、双窗口回测、统一仓控压测 | [strategy-discovery-sop](../strategy-discovery-sop/SKILL.md) | 7 阶段发现流程（含 Stage 7 单账户统一仓控与 Bootstrap） |
+| 从交易直觉挖掘新策略、全因子窗口回测、统一仓控压测 | [strategy-discovery-sop](../strategy-discovery-sop/SKILL.md) | 在真实全因子窗口（`2026-10-09+`）内做机制归因、高原与 Bootstrap 压测 |
 | 离散选股规则、Top-K、非重叠资金袖账本、摩擦力压测 | [strategy-backtest-mining](../strategy-backtest-mining/SKILL.md) | 标准 NumPy 账本模板与现役三柱相关性基线 |
 | 竞价（09:15–09:25）与开盘（09:30–09:32）连续因子挖掘 | [opening-auction-factor-mining](../opening-auction-factor-mining/SKILL.md) | 因子 IC/IR、分层单调性、五支柱偏回归与三层晋级漏斗 |
 | 任何回测、因子、板块映射、Regime 的未来函数审查 | [pit-lookahead-audit](../pit-lookahead-audit/SKILL.md) | 强制 7 项 PIT 评分卡，任何 `FAIL` 一票否决 |
 | 新策略/因子/配置/`tickd`/`guardiand` 上线或退役 | [production-lifecycle-sop](../production-lifecycle-sop/SKILL.md) | 两库一总账、策略准入/退役全套 6 联单、上线原子检查 |
 | 重构邮件、看板或前端页面 UI | [ui-ux-pro-max](../ui-ux-pro-max/SKILL.md) + [frontend-design](../frontend-design/SKILL.md) | 结合 `cobra-data-scheduler-atlas/references/mail-pipeline-and-ui-spec.md` 两段式审校 |
+
+---
+
+## 五、`strategy-ctl` 与 Shadow 补算防踩坑铁律（`C1944–C1945` 固化）
+
+1. **禁止手工裸改 `strategies.json`**：统一使用 `/home/exedev/services/engine-next/shared/venv/bin/python -m engine_core.strategy_engine strategy-ctl`：
+   - `--show`：一览全部策略的 `mode / email / router-pillar / max-exposure`；
+   - `--mode on|off|drain`：自带持仓防误关保护（仍有 `ledger.positions` 时拒绝直接 `off`，除非显式 `--force`）；
+   - `--email on|off`、`--router-pillar add|remove`、`--max-exposure <0..1|none>`、`--param <k=v>`：原子写并做数值边界校验。
+2. **Shadow 账本当日补算规范（`C1944`）**：
+   - 若需补算当日持仓卖出或新上线路由初始化当日账本，必须派数据修复卡（先备份 `.json/.jsonl` 与 `daily_summary`），**`SCOPE_WRITE` 必须包含 `market_evolution_history.jsonl`**，且直接调用**不带 `--email-to` 的 `shadow-run --trade-date YYYY-MM-DD`**（跳过已完成策略且不重发邮件）。
 
 ---
 
@@ -88,10 +99,13 @@ description: >-
    - **`tickd.service`**（C++ 行情核心）：当前软链 `/home/exedev/services/tickd/current/content/bin/tickd`，消费实时行情写 Redis + TD `stock_tick_v2`（**`09:45:59` 自动截停写库**）与 `auction_snapshot_v2`。
    - **`guardiand`**（时间驱动调度器）：二进制 `/home/exedev/core-data/guardian-native/guardiand`，配置 `/home/exedev/core-data/guardian-native/config.json`（当前 `config_version=68`），由 `supervisor.sh` 守护拉起，`SIGTERM` 平滑重启，通过 `state/heartbeat.json` 核验 `config_version` 与 `config_hash`。
 3. **现役生产策略矩阵**（`/home/exedev/core-data/shadow_strategies/strategies.json`，`C1701–C1706` 已完成白名单解耦与全配置化）：
-   - **三支柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）；代码默认仅启用此 3 柱，且存在 `strategies.json` 时启用**严格白名单制**（未显式开启一律关闭，零僵尸复活）；
+   - **核心三支柱 + 第 4 独立观察柱**：`b1_dual_green`（09:45 双模快打）、`c6_300_ice_pos20_top5`（09:30 冰点 20cm 抄底）、`dt_s3_seat_follow`（09:30 龙虎榜优质席位）为现役组合三支柱（代码无配置文件默认仅启用此 3 柱）；`egc45_expectation_gap`（09:45 题材预期差容量双模，`C1759/C1763/C1764` 上线）在 `strategies.json` 作为第 4 个独立单账户 Shadow 策略运行样本外验证。存在 `strategies.json` 时启用**严格白名单制**（未显式开启一律关闭，零僵尸复活）；
    - **统一单账户实盘组合**：`unified_ab50_dtcool0`（通过 `pillars` 与 `params` 插件化编排任意已注册早盘/盘中子柱，运行时按 `pillars ∩ enabled` 动态适配）；
    - **三态运行 + 独立发信开关**：
      - `"enabled": false` → 彻底跳过选股、TD 查询、账本与邮件；
      - `"mode": "drain"`（或 `"enabled": "drain"`）→ **只卖不买清仓过渡态**：有隔夜持仓时仅卖出并完成当日 EOD 结算，卖空后次日自动 0 查询静默关停；
      - `"enabled": true, "email": false` → 后台静默跑账本，**既不进策略邮件也不进 `daily_summary` / `17:40 close_recap`**；若子柱全设 `email: false` 而仅 `unified` 设 `email: true`，`09:26` 自动切为“统一组合早盘指令”模式正常发信；某时段无任何需展示策略时静默跳过且 0 次重 TD 查询。
    - 所有已证伪/冗余旧策略统一设 `enabled: false` 保留历史账本留档，绝不直接删历史文件。
+4. **多因子数据时间窗死红线（永久记忆，绝不再犯）**：
+   - **远于 ~40 个交易日（`2026-10-09` 以前）根本没有完整多因子数据**：L1 五档 `stock_tick_v2` 与竞价三切片 `auction_snapshot_v2` 始于 `2026-10-09`；连续多时点 `hot_plates` 实时板块资金流始于 `2026-10-29`；PIT `plate_members` 版本快照始于 `2026-11-01`；更早的 `kaipanla_fenbi2` 只有裸逐笔成交价量。
+   - **严禁**提议“回退 120~143 天做多因子回测”或“等攒够 80~100 个交易日再研究”；一切多因子与市场演化研究必须在 **`2026-10-09+` 真实全因子窗口 + 每日持续落盘** 上立刻推进，靠低自由度结构机制、`H1/H2` 同向、`Ex-Best-1D`、高原与 `5,000` 路径 Bootstrap 锁死稳健性。
