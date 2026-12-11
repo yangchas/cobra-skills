@@ -14,6 +14,7 @@ A-share quantitative research, intraday tape forensics, lookahead auditing, and 
 | [opening-auction-factor-mining](./opening-auction-factor-mining/SKILL.md) | 集合竞价与早盘连续因子挖掘（IC/IR/分层/偏回归） |
 | [strategy-discovery-sop](./strategy-discovery-sop/SKILL.md) | 从交易直觉→机制归因→样本外压测→组合路由的端到端研发 SOP |
 | [intraday-tape-forensic-review](./intraday-tape-forensic-review/SKILL.md) | 竞价三切片 + 09:30–09:45 逐分钟资金流 + 情绪推演脚本（`--backtest` 可离线运行） |
+| [card-dispatch-workflow](./card-dispatch-workflow/SKILL.md) | 跨模型/跨执行器（Codex/Claude/Gemini/Subagent）派卡、角色隔离、回调与门禁验收流 |
 | [frontend-design](./frontend-design/SKILL.md) | 通用 UI 视觉与交互设计规范 |
 | [ui-ux-pro-max](./ui-ux-pro-max/SKILL.md) | 多端 UI/UX 设计系统与排版规范 |
 

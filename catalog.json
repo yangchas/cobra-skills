@@ -20,6 +20,13 @@
         "ui-ux-pro-max"
       ]
     },
+    "workflow-orchestration": {
+      "title": "Multi-Agent Card Dispatch & Callback Workflow (Portable)",
+      "portable": true,
+      "skills": [
+        "card-dispatch-workflow"
+      ]
+    },
     "cobra-ops": {
       "title": "Cobra System Operations & Scheduling (System-Bound)",
       "portable": false,
